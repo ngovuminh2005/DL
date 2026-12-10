@@ -1,0 +1,25 @@
+METHOD: HaTinh
+VERSION: v2.2
+SOLVER:
+  BATCH_SIZE: 32
+  MAX_EPOCH: 100
+  LR: 5e-5
+  SEED: 42
+HATINH:
+  RECIPE: true
+  WD: 0.01
+  WARMUP: 3
+  COSINE: true
+  CLIP: 5.0
+  EMA: 0.999
+  LOSS_RANK: 0.5
+  AUG_PROT: 0.0
+  AUG_ATOM: 0.1
+  ESM: true
+  ESM_MODEL: facebook/esm2_t30_150M_UR50D
+  ESM_DIM: 640
+DA:
+  TASK: true
+  USE: false
+DECODER:
+  BINARY: 2

@@ -1,0 +1,180 @@
+import os
+os.environ.setdefault("CUBLAS_WORKSPACE_CONFIG", ":4096:8")  # must be set before CUDA/cuBLAS initialises
+
+from models import DrugBAN
+from time import time
+from utils import set_seed, seed_worker, graph_collate_func, mkdir
+from configs import get_cfg_defaults
+from dataloader import DTIDataset, MultiDataLoader
+from torch.utils.data import DataLoader
+from trainer import Trainer
+import hatinh, functools, glob
+from domain_adaptator import Discriminator
+import torch
+import argparse
+import warnings
+import pandas as pd
+
+device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+
+parser = argparse.ArgumentParser(description="DrugBAN for DTI prediction (pure PyTorch)")
+parser.add_argument('--cfg', required=True, help="path to config file", type=str)
+parser.add_argument('--data', required=True, type=str, metavar='TASK', help='dataset')
+parser.add_argument('--split', default='random', type=str, metavar='S', help="split task",
+                    choices=['random', 'cold', 'cluster', 'none'])
+parser.add_argument('--seed', default=None, type=int, help="overrides SOLVER.SEED")
+parser.add_argument('--wandb-mode', default=None, choices=['online', 'offline', 'disabled'],
+                    help="overrides WANDB.MODE")
+parser.add_argument('opts', nargs=argparse.REMAINDER,
+                    help="extra config overrides, e.g. SOLVER.MAX_EPOCH 5 WANDB.PROJECT my_proj")
+args = parser.parse_args()
+
+
+def cfg_to_dict(cfg):
+    return {k: cfg_to_dict(v) if isinstance(v, dict) else v for k, v in cfg.items()}
+
+
+def main():
+    torch.cuda.empty_cache()
+    warnings.filterwarnings("ignore", message="invalid value encountered in divide")
+    cfg = get_cfg_defaults()
+    cfg.merge_from_file(args.cfg)
+    cfg.merge_from_list(args.opts)
+    if args.seed is not None:
+        cfg.SOLVER.SEED = args.seed
+    if args.wandb_mode is not None:
+        cfg.WANDB.MODE = args.wandb_mode
+    set_seed(cfg.SOLVER.SEED, cfg.SOLVER.DETERMINISTIC)
+
+    suffix = str(int(time() * 1000))[6:]
+    run_name = f"{cfg.METHOD}-{cfg.VERSION}_{args.data}_{args.split}_seed{cfg.SOLVER.SEED}_{suffix}"
+    cfg.RESULT.OUTPUT_DIR = os.path.join(cfg.RESULT.OUTPUT_DIR, run_name)
+    mkdir(cfg.RESULT.OUTPUT_DIR)
+    with open(os.path.join(cfg.RESULT.OUTPUT_DIR, "config.yaml"), "w") as wf:
+        wf.write(cfg.dump())
+    print(f"Config yaml: {args.cfg}")
+    print(f"Hyperparameters: {dict(cfg)}")
+    print(f"Running on: {device}", end="\n\n")
+
+    dataFolder = f'./datasets/{args.data}'
+    if args.split != 'none':  # 'none' = csv files directly in the dataset folder (e.g. bindingdb_sample)
+        dataFolder = os.path.join(dataFolder, str(args.split))
+    max_nodes = cfg.DRUG.MAX_NODES
+
+    pid_map, esm_table = None, None
+    if cfg.METHOD == 'HaTinh' and cfg.HATINH.ESM:
+        from esm_embed import build_esm_table
+        seqs = sorted(set(pd.concat([pd.read_csv(f) for f in glob.glob(os.path.join(dataFolder, '*.csv'))])['Protein']))
+        t0 = time()
+        pid_map, esm_table = build_esm_table(seqs, device, model_name=cfg.HATINH.ESM_MODEL)
+        print(f"ESM-2 table {tuple(esm_table.shape)} for {len(seqs)} proteins ready in {time() - t0:.0f}s")
+
+    if not cfg.DA.TASK:
+        df_train = pd.read_csv(os.path.join(dataFolder, 'train.csv'))
+        df_val = pd.read_csv(os.path.join(dataFolder, "val.csv"))
+        df_test = pd.read_csv(os.path.join(dataFolder, "test.csv"))
+        train_dataset = DTIDataset(df_train.index.values, df_train, max_nodes, cfg.HATINH.TYPED_BONDS, cfg.HATINH.AUG_PROT, cfg.HATINH.AUG_ATOM, pid_map)
+        val_dataset = DTIDataset(df_val.index.values, df_val, max_nodes, cfg.HATINH.TYPED_BONDS, pid_map=pid_map)
+        test_dataset = DTIDataset(df_test.index.values, df_test, max_nodes, cfg.HATINH.TYPED_BONDS, pid_map=pid_map)
+    else:
+        df_train_source = pd.read_csv(os.path.join(dataFolder, 'source_train.csv'))
+        df_train_target = pd.read_csv(os.path.join(dataFolder, 'target_train.csv'))
+        df_test_target = pd.read_csv(os.path.join(dataFolder, 'target_test.csv'))
+        train_dataset = DTIDataset(df_train_source.index.values, df_train_source, max_nodes, cfg.HATINH.TYPED_BONDS, cfg.HATINH.AUG_PROT, cfg.HATINH.AUG_ATOM, pid_map)
+        train_target_dataset = DTIDataset(df_train_target.index.values, df_train_target, max_nodes, cfg.HATINH.TYPED_BONDS, pid_map=pid_map)
+        test_target_dataset = DTIDataset(df_test_target.index.values, df_test_target, max_nodes, cfg.HATINH.TYPED_BONDS, pid_map=pid_map)
+
+    experiment = None
+    if cfg.WANDB.USE and cfg.WANDB.MODE != "disabled":
+        from wandb_logger import WandbExperiment
+        tags = list(cfg.WANDB.TAGS) + [cfg.METHOD, cfg.VERSION, args.data, args.split, "DA" if cfg.DA.USE else "noDA",
+                                       f"seed{cfg.SOLVER.SEED}"]
+        run_config = cfg_to_dict(cfg)
+        run_config.update({"data": args.data, "split": args.split, "cfg_file": args.cfg})
+        experiment = WandbExperiment(project=cfg.WANDB.PROJECT, name=run_name, config=run_config, tags=tags,
+                                     entity=cfg.WANDB.ENTITY, group=cfg.WANDB.GROUP, mode=cfg.WANDB.MODE,
+                                     dir=cfg.RESULT.OUTPUT_DIR)
+
+    loader_gen = torch.Generator()
+    loader_gen.manual_seed(cfg.SOLVER.SEED)
+    params = {'batch_size': cfg.SOLVER.BATCH_SIZE, 'shuffle': True, 'num_workers': cfg.SOLVER.NUM_WORKERS,
+              'drop_last': True, 'collate_fn': (functools.partial(hatinh.hatinh_collate, esm=cfg.HATINH.ESM) if cfg.METHOD == 'HaTinh' else (lambda b: graph_collate_func(b, max_nodes))),
+              'worker_init_fn': seed_worker, 'generator': loader_gen,
+              'pin_memory': torch.cuda.is_available()}
+
+    if not cfg.DA.USE:
+        training_generator = DataLoader(train_dataset, **params)
+        params['shuffle'] = False
+        params['drop_last'] = False
+        if not cfg.DA.TASK:
+            val_generator = DataLoader(val_dataset, **params)
+            test_generator = DataLoader(test_dataset, **params)
+        else:
+            val_generator = DataLoader(test_target_dataset, **params)
+            test_generator = DataLoader(test_target_dataset, **params)
+    else:
+        source_generator = DataLoader(train_dataset, **params)
+        target_generator = DataLoader(train_target_dataset, **params)
+        n_batches = max(len(source_generator), len(target_generator))
+        multi_generator = MultiDataLoader(dataloaders=[source_generator, target_generator], n_batches=n_batches)
+        params['shuffle'] = False
+        params['drop_last'] = False
+        val_generator = DataLoader(test_target_dataset, **params)
+        test_generator = DataLoader(test_target_dataset, **params)
+
+    model = (hatinh.HaTinh(**cfg) if cfg.METHOD == 'HaTinh' else DrugBAN(**cfg)).to(device)
+    if esm_table is not None:
+        model.protein.table = esm_table.to(device)
+    n_params = sum(p.numel() for p in model.parameters())
+    print(f"Model parameters: {n_params:,}")
+    if experiment:
+        experiment.log_parameters({"n_params": n_params})
+
+    if cfg.DA.USE:
+        if cfg["DA"]["RANDOM_LAYER"]:
+            domain_dmm = Discriminator(input_size=cfg["DA"]["RANDOM_DIM"], n_class=cfg["DECODER"]["BINARY"]).to(device)
+        else:
+            domain_dmm = Discriminator(input_size=cfg["DECODER"]["IN_DIM"] * cfg["DECODER"]["BINARY"],
+                                       n_class=cfg["DECODER"]["BINARY"]).to(device)
+        opt = torch.optim.Adam(model.parameters(), lr=cfg.SOLVER.LR)
+        opt_da = torch.optim.Adam(domain_dmm.parameters(), lr=cfg.SOLVER.DA_LR)
+    else:
+        opt = torch.optim.Adam(model.parameters(), lr=cfg.SOLVER.LR)
+
+    if not cfg.SOLVER.DETERMINISTIC:
+        torch.backends.cudnn.benchmark = True
+
+    if cfg.METHOD == 'HaTinh' and cfg.HATINH.RECIPE and not cfg.DA.USE:
+        import copy
+        ema_model = hatinh.HaTinh(**cfg).to(device)
+        ema_model.load_state_dict(model.state_dict())
+        if esm_table is not None:
+            ema_model.protein.table = model.protein.table
+        for p in ema_model.parameters():
+            p.requires_grad_(False)
+        opt = torch.optim.AdamW(model.parameters(), lr=cfg.SOLVER.LR, weight_decay=cfg.HATINH.WD)
+        trainer = hatinh.HaTinhTrainer(model, ema_model, opt, device, training_generator, val_generator,
+                                       test_generator, experiment=experiment, **cfg)
+    elif not cfg.DA.USE:
+        trainer = Trainer(model, opt, device, training_generator, val_generator, test_generator, opt_da=None,
+                          discriminator=None, experiment=experiment, **cfg)
+    else:
+        trainer = Trainer(model, opt, device, multi_generator, val_generator, test_generator, opt_da=opt_da,
+                          discriminator=domain_dmm, experiment=experiment, **cfg)
+    result = trainer.train()
+
+    with open(os.path.join(cfg.RESULT.OUTPUT_DIR, "model_architecture.txt"), "w") as wf:
+        wf.write(str(model))
+    if experiment:
+        experiment.finish()
+
+    print()
+    print(f"Directory for saving result: {cfg.RESULT.OUTPUT_DIR}")
+    return result
+
+
+if __name__ == '__main__':
+    s = time()
+    result = main()
+    e = time()
+    print(f"Total running time: {round(e - s, 2)}s")

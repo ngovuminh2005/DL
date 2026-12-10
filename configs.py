@@ -1,0 +1,101 @@
+from yacs.config import CfgNode as CN
+
+_C = CN()
+_C.METHOD = "DrugBAN"   # "DrugBAN" (baseline) | "HaTinh"
+_C.VERSION = "baseline"
+
+# Drug feature extractor
+_C.DRUG = CN()
+_C.DRUG.NODE_IN_FEATS = 75  # DrugBAN baseline: 74 atom features + virtual-node bit. HaTinh uses 74 (no virtual nodes).
+
+_C.DRUG.PADDING = True
+
+_C.DRUG.HIDDEN_LAYERS = [128, 128, 128]
+_C.DRUG.NODE_IN_EMBEDDING = 128
+_C.DRUG.MAX_NODES = 290
+
+# Protein feature extractor
+_C.PROTEIN = CN()
+_C.PROTEIN.NUM_FILTERS = [128, 128, 128]
+_C.PROTEIN.KERNEL_SIZE = [3, 6, 9]
+_C.PROTEIN.EMBEDDING_DIM = 128
+_C.PROTEIN.PADDING = True
+
+# BCN setting
+_C.BCN = CN()
+_C.BCN.HEADS = 2
+
+# MLP decoder
+_C.DECODER = CN()
+_C.DECODER.NAME = "MLP"
+_C.DECODER.IN_DIM = 256
+_C.DECODER.HIDDEN_DIM = 512
+_C.DECODER.OUT_DIM = 128
+_C.DECODER.BINARY = 1
+
+# SOLVER
+_C.SOLVER = CN()
+_C.SOLVER.MAX_EPOCH = 100
+_C.SOLVER.BATCH_SIZE = 64
+_C.SOLVER.NUM_WORKERS = 0
+_C.SOLVER.LR = 5e-5
+_C.SOLVER.DA_LR = 1e-3
+_C.SOLVER.SEED = 2048
+_C.SOLVER.DETERMINISTIC = True
+
+# RESULT
+_C.RESULT = CN()
+_C.RESULT.OUTPUT_DIR = "./result"
+_C.RESULT.SAVE_MODEL = True
+
+# Domain adaptation
+_C.DA = CN()
+_C.DA.TASK = False
+_C.DA.METHOD = "CDAN"
+_C.DA.USE = False
+_C.DA.INIT_EPOCH = 10
+_C.DA.LAMB_DA = 1
+_C.DA.RANDOM_LAYER = False
+_C.DA.ORIGINAL_RANDOM = False
+_C.DA.RANDOM_DIM = None
+_C.DA.USE_ENTROPY = True
+
+# HaTinh training recipe (ver1.1+)
+_C.HATINH = CN()
+_C.HATINH.RECIPE = False
+_C.HATINH.WD = 0.01
+_C.HATINH.WARMUP = 3          # epochs
+_C.HATINH.COSINE = True
+_C.HATINH.CLIP = 5.0
+_C.HATINH.EMA = 0.999
+_C.HATINH.LOSS_RANK = 0.0       # weight of the in-batch pairwise ranking loss (AUROC surrogate)
+_C.HATINH.LABEL_SMOOTH = 0.0
+_C.HATINH.TYPED_BONDS = False  # relational GCN over bond types (v1.4)
+_C.HATINH.PROT_RES = False     # dilated residual protein CNN (v1.5)
+_C.HATINH.AUG_PROT = 0.0       # train-time prob. of masking a protein residue with 'X' (v1.3)
+_C.HATINH.ESM = False           # ver2.0: frozen ESM-2 residue embeddings
+_C.HATINH.ESM_DIM = 480
+_C.HATINH.ESM_MODEL = "facebook/esm2_t12_35M_UR50D"   # t30_150M -> dim 640
+_C.HATINH.ESM_AUG = 0.1        # prob. of zeroing a residue embedding while training
+_C.HATINH.AUG_ATOM = 0.0       # train-time prob. of zeroing an atom's feature row; bonds are kept (v1.3)
+
+# Weights & Biases. MODE: "online" | "offline" | "disabled"
+_C.WANDB = CN()
+_C.WANDB.USE = True
+_C.WANDB.PROJECT = "DrugBAN"
+_C.WANDB.ENTITY = ""
+_C.WANDB.GROUP = ""
+_C.WANDB.MODE = "online"
+_C.WANDB.TAGS = []
+
+# Comet config (unused, kept so the original yaml files still merge).
+_C.COMET = CN()
+# Please change to your own workspace name on comet.
+_C.COMET.WORKSPACE = "pz-white"
+_C.COMET.PROJECT_NAME = "DrugBAN"
+_C.COMET.USE = False
+_C.COMET.TAG = None
+
+
+def get_cfg_defaults():
+    return _C.clone()

@@ -1,0 +1,24 @@
+METHOD: HaTinh
+VERSION: v2.0-aug0.3
+SOLVER:
+  BATCH_SIZE: 32
+  MAX_EPOCH: 100
+  LR: 5e-5
+  SEED: 42
+HATINH:
+  RECIPE: true
+  WD: 0.01
+  WARMUP: 3
+  COSINE: true
+  CLIP: 5.0
+  EMA: 0.999
+  LOSS_RANK: 0.5
+  AUG_PROT: 0.0
+  AUG_ATOM: 0.1
+  ESM: true
+  ESM_AUG: 0.3
+DA:
+  TASK: true
+  USE: false
+DECODER:
+  BINARY: 2
