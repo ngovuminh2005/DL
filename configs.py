@@ -1,7 +1,7 @@
 from yacs.config import CfgNode as CN
 
 _C = CN()
-_C.METHOD = "DrugBAN"   # "DrugBAN" (baseline) | "HaTinh"
+_C.METHOD = "DrugBAN"   # "DrugBAN" (baseline) | "HaTinh" | "EquiBAN"
 _C.VERSION = "baseline"
 
 # Drug feature extractor
@@ -78,6 +78,24 @@ _C.HATINH.ESM_DIM = 480
 _C.HATINH.ESM_MODEL = "facebook/esm2_t12_35M_UR50D"   # t30_150M -> dim 640
 _C.HATINH.ESM_AUG = 0.1        # prob. of zeroing a residue embedding while training
 _C.HATINH.AUG_ATOM = 0.0       # train-time prob. of zeroing an atom's feature row; bonds are kept (v1.3)
+
+# EquiBAN (Round 1): see equiban.py / research_rounds/round_1/03_theorist_distilled_spec.md
+_C.EQUIBAN = CN()
+_C.EQUIBAN.DRUG_ARCH = "equi_gnn"            # "equi_gnn" (A3) | "gcn_ln" (A1/A2)
+_C.EQUIBAN.ATTN_MODE = "grand_canonical"     # "grand_canonical" (A2/A3) | "ban_ln" (A1)
+_C.EQUIBAN.SOLVENT_MODE = "length"           # "length" (Z = L_b e^mu) | "const" (Z = 400 e^mu)
+_C.EQUIBAN.MU0 = 0.50
+_C.EQUIBAN.S_MAX = 10.0
+_C.EQUIBAN.LABEL_SMOOTH = 0.05
+_C.EQUIBAN.WD = 0.01
+_C.EQUIBAN.WARMUP = 3          # epochs
+_C.EQUIBAN.CLIP = 2.0
+_C.EQUIBAN.EMA = 0.999
+_C.EQUIBAN.AUG_ATOM = 0.10     # inverted atom dropout (train only)
+_C.EQUIBAN.TOKEN_DROP = 0.10   # inverted ESM token dropout (train only)
+_C.EQUIBAN.DEC_DROP = 0.20
+_C.EQUIBAN.ESM_DIM = 480
+_C.EQUIBAN.ESM_MODEL = "facebook/esm2_t12_35M_UR50D"
 
 # Weights & Biases. MODE: "online" | "offline" | "disabled"
 _C.WANDB = CN()

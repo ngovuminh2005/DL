@@ -8,7 +8,7 @@ from configs import get_cfg_defaults
 from dataloader import DTIDataset, MultiDataLoader
 from torch.utils.data import DataLoader
 from trainer import Trainer
-import hatinh, functools, glob
+import hatinh, equiban, functools, glob, copy
 from domain_adaptator import Discriminator
 import torch
 import argparse
@@ -62,27 +62,35 @@ def main():
     max_nodes = cfg.DRUG.MAX_NODES
 
     pid_map, esm_table = None, None
-    if cfg.METHOD == 'HaTinh' and cfg.HATINH.ESM:
+    is_equi = cfg.METHOD == 'EquiBAN'
+    if is_equi or (cfg.METHOD == 'HaTinh' and cfg.HATINH.ESM):
         from esm_embed import build_esm_table
         seqs = sorted(set(pd.concat([pd.read_csv(f) for f in glob.glob(os.path.join(dataFolder, '*.csv'))])['Protein']))
         t0 = time()
-        pid_map, esm_table = build_esm_table(seqs, device, model_name=cfg.HATINH.ESM_MODEL)
+        pid_map, esm_table = build_esm_table(seqs, device, model_name=cfg.EQUIBAN.ESM_MODEL if is_equi else cfg.HATINH.ESM_MODEL)
         print(f"ESM-2 table {tuple(esm_table.shape)} for {len(seqs)} proteins ready in {time() - t0:.0f}s")
+
+    def make_ds(df, train=False):
+        if is_equi:
+            return equiban.EquiDTIDataset(df.index.values, df, max_nodes, cfg.EQUIBAN.AUG_ATOM if train else 0.0, pid_map)
+        if train:
+            return DTIDataset(df.index.values, df, max_nodes, cfg.HATINH.TYPED_BONDS, cfg.HATINH.AUG_PROT, cfg.HATINH.AUG_ATOM, pid_map)
+        return DTIDataset(df.index.values, df, max_nodes, cfg.HATINH.TYPED_BONDS, pid_map=pid_map)
 
     if not cfg.DA.TASK:
         df_train = pd.read_csv(os.path.join(dataFolder, 'train.csv'))
         df_val = pd.read_csv(os.path.join(dataFolder, "val.csv"))
         df_test = pd.read_csv(os.path.join(dataFolder, "test.csv"))
-        train_dataset = DTIDataset(df_train.index.values, df_train, max_nodes, cfg.HATINH.TYPED_BONDS, cfg.HATINH.AUG_PROT, cfg.HATINH.AUG_ATOM, pid_map)
-        val_dataset = DTIDataset(df_val.index.values, df_val, max_nodes, cfg.HATINH.TYPED_BONDS, pid_map=pid_map)
-        test_dataset = DTIDataset(df_test.index.values, df_test, max_nodes, cfg.HATINH.TYPED_BONDS, pid_map=pid_map)
+        train_dataset = make_ds(df_train, train=True)
+        val_dataset = make_ds(df_val)
+        test_dataset = make_ds(df_test)
     else:
         df_train_source = pd.read_csv(os.path.join(dataFolder, 'source_train.csv'))
         df_train_target = pd.read_csv(os.path.join(dataFolder, 'target_train.csv'))
         df_test_target = pd.read_csv(os.path.join(dataFolder, 'target_test.csv'))
-        train_dataset = DTIDataset(df_train_source.index.values, df_train_source, max_nodes, cfg.HATINH.TYPED_BONDS, cfg.HATINH.AUG_PROT, cfg.HATINH.AUG_ATOM, pid_map)
-        train_target_dataset = DTIDataset(df_train_target.index.values, df_train_target, max_nodes, cfg.HATINH.TYPED_BONDS, pid_map=pid_map)
-        test_target_dataset = DTIDataset(df_test_target.index.values, df_test_target, max_nodes, cfg.HATINH.TYPED_BONDS, pid_map=pid_map)
+        train_dataset = make_ds(df_train_source, train=True)
+        train_target_dataset = make_ds(df_train_target)
+        test_target_dataset = make_ds(df_test_target)
 
     experiment = None
     if cfg.WANDB.USE and cfg.WANDB.MODE != "disabled":
@@ -98,7 +106,9 @@ def main():
     loader_gen = torch.Generator()
     loader_gen.manual_seed(cfg.SOLVER.SEED)
     params = {'batch_size': cfg.SOLVER.BATCH_SIZE, 'shuffle': True, 'num_workers': cfg.SOLVER.NUM_WORKERS,
-              'drop_last': True, 'collate_fn': (functools.partial(hatinh.hatinh_collate, esm=cfg.HATINH.ESM) if cfg.METHOD == 'HaTinh' else (lambda b: graph_collate_func(b, max_nodes))),
+              'drop_last': True, 'collate_fn': (equiban.equiban_collate if is_equi else
+                             functools.partial(hatinh.hatinh_collate, esm=cfg.HATINH.ESM) if cfg.METHOD == 'HaTinh' else
+                             (lambda b: graph_collate_func(b, max_nodes))),
               'worker_init_fn': seed_worker, 'generator': loader_gen,
               'pin_memory': torch.cuda.is_available()}
 
@@ -122,8 +132,10 @@ def main():
         val_generator = DataLoader(test_target_dataset, **params)
         test_generator = DataLoader(test_target_dataset, **params)
 
-    model = (hatinh.HaTinh(**cfg) if cfg.METHOD == 'HaTinh' else DrugBAN(**cfg)).to(device)
-    if esm_table is not None:
+    model = (equiban.EquiBAN(**cfg) if is_equi else hatinh.HaTinh(**cfg) if cfg.METHOD == 'HaTinh' else DrugBAN(**cfg)).to(device)
+    if is_equi:
+        model.protein.set_table(esm_table.to(device))
+    elif esm_table is not None:
         model.protein.table = esm_table.to(device)
     n_params = sum(p.numel() for p in model.parameters())
     print(f"Model parameters: {n_params:,}")
@@ -144,8 +156,16 @@ def main():
     if not cfg.SOLVER.DETERMINISTIC:
         torch.backends.cudnn.benchmark = True
 
-    if cfg.METHOD == 'HaTinh' and cfg.HATINH.RECIPE and not cfg.DA.USE:
-        import copy
+    if is_equi:
+        if cfg.DA.USE:
+            raise NotImplementedError("EquiBAN does not support domain adaptation (DA.USE must be false)")
+        ema_model = copy.deepcopy(model)     # shares the frozen ESM table through FrozenTableRef
+        for p in ema_model.parameters():
+            p.requires_grad_(False)
+        opt = equiban.build_optimizer(model, cfg.SOLVER.LR, cfg.EQUIBAN.WD)
+        trainer = equiban.EquiBANTrainer(model, ema_model, opt, device, training_generator, val_generator,
+                                         test_generator, experiment=experiment, **cfg)
+    elif cfg.METHOD == 'HaTinh' and cfg.HATINH.RECIPE and not cfg.DA.USE:
         ema_model = hatinh.HaTinh(**cfg).to(device)
         ema_model.load_state_dict(model.state_dict())
         if esm_table is not None:
