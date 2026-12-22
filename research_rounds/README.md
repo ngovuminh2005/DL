@@ -14,6 +14,7 @@
 ## Round Log
 
 - **Round 1**:
+  - [00_shortcut_and_behavior_interim.md](round_1/00_shortcut_and_behavior_interim.md) — **Interim Shortcut Audit (`feedback.png`) & Live Server Model Behavior** (with PNG figure!)
   - [01_theorist_proposal.md](round_1/01_theorist_proposal.md) — Initial Theorist proposal (`ThermoBAN`)
   - [01_theorist_proposal_v2_equiban.md](round_1/01_theorist_proposal_v2_equiban.md) — Streamlined Theorist draft (`EquiBAN`)
   - [02_critic_theory_review.md](round_1/02_critic_theory_review.md) — **Fresh Critic #1 Review (`ThermoBAN`): MAJOR REVISION**
