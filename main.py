@@ -8,7 +8,7 @@ from configs import get_cfg_defaults
 from dataloader import DTIDataset, MultiDataLoader
 from torch.utils.data import DataLoader
 from trainer import Trainer
-import hatinh, equiban, functools, glob, copy
+import hatinh, equiban, equiban_v2, functools, glob, copy, math
 from domain_adaptator import Discriminator
 import torch
 import argparse
@@ -62,7 +62,8 @@ def main():
     max_nodes = cfg.DRUG.MAX_NODES
 
     pid_map, esm_table = None, None
-    is_equi = cfg.METHOD == 'EquiBAN'
+    is_equi = cfg.METHOD in ('EquiBAN', 'EquiBAN_v2')
+    is_v2 = cfg.METHOD == 'EquiBAN_v2'
     if is_equi or (cfg.METHOD == 'HaTinh' and cfg.HATINH.ESM):
         from esm_embed import build_esm_table
         seqs = sorted(set(pd.concat([pd.read_csv(f) for f in glob.glob(os.path.join(dataFolder, '*.csv'))])['Protein']))
@@ -71,6 +72,8 @@ def main():
         print(f"ESM-2 table {tuple(esm_table.shape)} for {len(seqs)} proteins ready in {time() - t0:.0f}s")
 
     def make_ds(df, train=False):
+        if is_v2:
+            return equiban_v2.EquiV2DTIDataset(df.index.values, df, max_nodes, cfg.EQUIBAN.AUG_ATOM if train else 0.0, pid_map)
         if is_equi:
             return equiban.EquiDTIDataset(df.index.values, df, max_nodes, cfg.EQUIBAN.AUG_ATOM if train else 0.0, pid_map)
         if train:
@@ -81,6 +84,7 @@ def main():
         df_train = pd.read_csv(os.path.join(dataFolder, 'train.csv'))
         df_val = pd.read_csv(os.path.join(dataFolder, "val.csv"))
         df_test = pd.read_csv(os.path.join(dataFolder, "test.csv"))
+        df_tr = df_train
         train_dataset = make_ds(df_train, train=True)
         val_dataset = make_ds(df_val)
         test_dataset = make_ds(df_test)
@@ -88,6 +92,7 @@ def main():
         df_train_source = pd.read_csv(os.path.join(dataFolder, 'source_train.csv'))
         df_train_target = pd.read_csv(os.path.join(dataFolder, 'target_train.csv'))
         df_test_target = pd.read_csv(os.path.join(dataFolder, 'target_test.csv'))
+        df_tr = df_train_source
         train_dataset = make_ds(df_train_source, train=True)
         train_target_dataset = make_ds(df_train_target)
         test_target_dataset = make_ds(df_test_target)
@@ -106,7 +111,7 @@ def main():
     loader_gen = torch.Generator()
     loader_gen.manual_seed(cfg.SOLVER.SEED)
     params = {'batch_size': cfg.SOLVER.BATCH_SIZE, 'shuffle': True, 'num_workers': cfg.SOLVER.NUM_WORKERS,
-              'drop_last': True, 'collate_fn': (equiban.equiban_collate if is_equi else
+              'drop_last': True, 'collate_fn': (equiban_v2.equiban_v2_collate if is_v2 else equiban.equiban_collate if is_equi else
                              functools.partial(hatinh.hatinh_collate, esm=cfg.HATINH.ESM) if cfg.METHOD == 'HaTinh' else
                              (lambda b: graph_collate_func(b, max_nodes))),
               'worker_init_fn': seed_worker, 'generator': loader_gen,
@@ -132,9 +137,11 @@ def main():
         val_generator = DataLoader(test_target_dataset, **params)
         test_generator = DataLoader(test_target_dataset, **params)
 
-    model = (equiban.EquiBAN(**cfg) if is_equi else hatinh.HaTinh(**cfg) if cfg.METHOD == 'HaTinh' else DrugBAN(**cfg)).to(device)
+    model = (equiban_v2.EquiBANv2(**cfg) if is_v2 else equiban.EquiBAN(**cfg) if is_equi else hatinh.HaTinh(**cfg) if cfg.METHOD == 'HaTinh' else DrugBAN(**cfg)).to(device)
     if is_equi:
         model.protein.set_table(esm_table.to(device))
+    if is_v2:
+        model.head.set_prior(float((df_tr['Y'] == 1).mean()))     # b0 = logit(train positive rate) + 0.85 tanh(raw_b0)
     elif esm_table is not None:
         model.protein.table = esm_table.to(device)
     n_params = sum(p.numel() for p in model.parameters())
@@ -162,9 +169,15 @@ def main():
         ema_model = copy.deepcopy(model)     # shares the frozen ESM table through FrozenTableRef
         for p in ema_model.parameters():
             p.requires_grad_(False)
-        opt = equiban.build_optimizer(model, cfg.SOLVER.LR, cfg.EQUIBAN.WD)
-        trainer = equiban.EquiBANTrainer(model, ema_model, opt, device, training_generator, val_generator,
-                                         test_generator, experiment=experiment, **cfg)
+        if is_v2:
+            opt = equiban_v2.build_optimizer_v2(model, cfg.SOLVER.LR, cfg.EQUIBAN.WD)
+            pos_keys = equiban_v2.build_train_pos_keys(df_tr, train_dataset.smiles_map, pid_map)
+            trainer = equiban_v2.EquiBANv2Trainer(model, ema_model, opt, device, training_generator, val_generator,
+                                                  test_generator, pos_keys, experiment=experiment, **cfg)
+        else:
+            opt = equiban.build_optimizer(model, cfg.SOLVER.LR, cfg.EQUIBAN.WD)
+            trainer = equiban.EquiBANTrainer(model, ema_model, opt, device, training_generator, val_generator,
+                                             test_generator, experiment=experiment, **cfg)
     elif cfg.METHOD == 'HaTinh' and cfg.HATINH.RECIPE and not cfg.DA.USE:
         ema_model = hatinh.HaTinh(**cfg).to(device)
         ema_model.load_state_dict(model.state_dict())

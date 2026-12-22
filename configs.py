@@ -1,7 +1,7 @@
 from yacs.config import CfgNode as CN
 
 _C = CN()
-_C.METHOD = "DrugBAN"   # "DrugBAN" (baseline) | "HaTinh" | "EquiBAN"
+_C.METHOD = "DrugBAN"   # "DrugBAN" (baseline) | "HaTinh" | "EquiBAN" | "EquiBAN_v2"
 _C.VERSION = "baseline"
 
 # Drug feature extractor
@@ -96,6 +96,8 @@ _C.EQUIBAN.TOKEN_DROP = 0.10   # inverted ESM token dropout (train only)
 _C.EQUIBAN.DEC_DROP = 0.20
 _C.EQUIBAN.ESM_DIM = 480
 _C.EQUIBAN.ESM_MODEL = "facebook/esm2_t12_35M_UR50D"
+_C.EQUIBAN.LAMBDA_NULL = 0.0   # EquiBAN_v2: weight of the non-cognate null-grounding loss (0 = ablation B1)
+_C.EQUIBAN.GAMMA0 = 0.12       # EquiBAN_v2: occupancy hinge threshold for non-cognate pairs
 
 # Weights & Biases. MODE: "online" | "offline" | "disabled"
 _C.WANDB = CN()
