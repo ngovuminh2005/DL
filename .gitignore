@@ -7,3 +7,4 @@ cache/
 wandb/
 *.pth
 *.pt
+github_pat.txt
