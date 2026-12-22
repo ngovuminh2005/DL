@@ -18,4 +18,5 @@
   - [01_theorist_proposal_v2_equiban.md](round_1/01_theorist_proposal_v2_equiban.md) — Streamlined Theorist draft (`EquiBAN`)
   - [02_critic_theory_review.md](round_1/02_critic_theory_review.md) — **Fresh Critic #1 Review (`ThermoBAN`): MAJOR REVISION**
   - [02b_critic_equiban_review.md](round_1/02b_critic_equiban_review.md) — **Fresh Critic #1 Addendum (`EquiBAN`): CONDITIONAL GO** (5 surgical fixes: constant $L_0 e^{\beta\mu}$ sink, first-order $\sqrt{d}$ readout, Solvent-Pole Lifting before LN, `LR=5e-5`, `≤ 1.08M` params)
-  - `03_theorist_distilled_spec.md` — *In progress (Final Round 1 Implementation Spec)*
+  - [03_theorist_distilled_spec.md](round_1/03_theorist_distilled_spec.md) — **Final Distilled Round 1 Spec (`EquiBAN`, `1.048M` params, `LR=5e-5`, 0 BN, 1 loss)** — READY FOR IMPLEMENTATION
+  - `04_claude_impl_notes.md` — *In progress (Claude Code `sonnet`)*
