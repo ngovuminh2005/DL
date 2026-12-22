@@ -16,5 +16,6 @@
 - **Round 1**:
   - [01_theorist_proposal.md](round_1/01_theorist_proposal.md) — Initial Theorist proposal (`ThermoBAN`)
   - [01_theorist_proposal_v2_equiban.md](round_1/01_theorist_proposal_v2_equiban.md) — Streamlined Theorist draft (`EquiBAN`)
-  - [02_critic_theory_review.md](round_1/02_critic_theory_review.md) — **Fresh Critic #1 Review: MAJOR REVISION** (blocked implementation until math bugs, bloat & fairness controls are fixed)
-  - `03_theorist_distilled_spec.md` — *In progress (Theorist distillation)*
+  - [02_critic_theory_review.md](round_1/02_critic_theory_review.md) — **Fresh Critic #1 Review (`ThermoBAN`): MAJOR REVISION**
+  - [02b_critic_equiban_review.md](round_1/02b_critic_equiban_review.md) — **Fresh Critic #1 Addendum (`EquiBAN`): CONDITIONAL GO** (5 surgical fixes: constant $L_0 e^{\beta\mu}$ sink, first-order $\sqrt{d}$ readout, Solvent-Pole Lifting before LN, `LR=5e-5`, `≤ 1.08M` params)
+  - `03_theorist_distilled_spec.md` — *In progress (Final Round 1 Implementation Spec)*
