@@ -1,7 +1,7 @@
 from yacs.config import CfgNode as CN
 
 _C = CN()
-_C.METHOD = "DrugBAN"   # "DrugBAN" (baseline) | "HaTinh" | "EquiBAN" | "EquiBAN_v2" | "EquiBAN_v3"
+_C.METHOD = "DrugBAN"   # "DrugBAN" (baseline) | "HaTinh" | "EquiBAN" | "EquiBAN_v2" | "EquiBAN_v3" | "EquiBAN_v4"
 _C.VERSION = "baseline"
 
 # Drug feature extractor
@@ -109,6 +109,14 @@ _C.EQUIBAN.CONTRA_TEMP = 1.0
 _C.EQUIBAN.PAIR_FRAC = 0.125       # fraction of each batch's rows that are guaranteed contrast pairs (<= 2 * pair_frac * B)
 _C.EQUIBAN.NULL_LAMBDA = 0.50      # weight of L_null^(3)
 _C.EQUIBAN.NULL_GAM_VAR_W = 2.0    # weight of Var(gamma_cf) inside L_null^(3)
+# EquiBAN_v4 (Round 4): see equiban_v4.py (ignored by EquiBAN / v2 / v3)
+_C.EQUIBAN.R0 = 0.60               # head open-ball radius: u = z / sqrt(R0^2 + |z|^2)
+_C.EQUIBAN.S_INIT = 5.5            # s = S_MAX * sigmoid(2 raw_s), s(0) = S_INIT
+_C.EQUIBAN.WGAM_LO = 2.0           # w_gam = LO + (HI - LO) * sigmoid(2 raw_w_gam)
+_C.EQUIBAN.WGAM_HI = 4.0
+_C.EQUIBAN.WGAM_INIT = 2.5
+_C.EQUIBAN.CONV_CAP = 18.0         # Frobenius cap of each dilated protein conv kernel
+_C.EQUIBAN.ALPHA_INIT = 0.70       # alpha = sigmoid(2 raw_alpha), alpha(0) = ALPHA_INIT
 
 # Weights & Biases. MODE: "online" | "offline" | "disabled"
 _C.WANDB = CN()
