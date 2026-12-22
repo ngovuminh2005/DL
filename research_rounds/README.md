@@ -15,4 +15,6 @@
 
 - **Round 1**:
   - [01_theorist_proposal.md](round_1/01_theorist_proposal.md) — Initial Theorist proposal (`ThermoBAN`)
-  - `02_critic_theory_review.md` — *In progress (Fresh Critic #1)*
+  - [01_theorist_proposal_v2_equiban.md](round_1/01_theorist_proposal_v2_equiban.md) — Streamlined Theorist draft (`EquiBAN`)
+  - [02_critic_theory_review.md](round_1/02_critic_theory_review.md) — **Fresh Critic #1 Review: MAJOR REVISION** (blocked implementation until math bugs, bloat & fairness controls are fixed)
+  - `03_theorist_distilled_spec.md` — *In progress (Theorist distillation)*
