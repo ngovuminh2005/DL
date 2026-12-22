@@ -15,6 +15,7 @@
 
 - **Vòng 1 (`round_1/`)**:
   - [00_shortcut_and_behavior_interim.md](round_1/00_shortcut_and_behavior_interim.md) — **Báo cáo tạm thời: Kiểm định Shortcut `feedback.png`, Audit 7 Checkpoint gốc (`DrugBAN` & `HaTinh v2.0` + hình `drugban_ht_shortcut_audit.png`), và Hành vi `EquiBAN A3`**
+  - [00b_feedback_semicold_proof.md](round_1/00b_feedback_semicold_proof.md) — **Chứng minh Thực nghiệm `feedback.png`: Ngưỡng trần Shortcut Đơn phương thức (`Probe A`) & Ma trận 2×2 Semi-Cold trên `BindingDB` (`Probe B` + hình `feedback_shortcut_audit.png`) và Bộ 4 Metric Không-Shortcut cho Vòng 2**
   - [01_theorist_proposal.md](round_1/01_theorist_proposal.md) — Đề xuất lý thuyết ban đầu (`ThermoBAN`, bản lưu trữ)
   - [01_theorist_proposal_v2_equiban.md](round_1/01_theorist_proposal_v2_equiban.md) — Đề xuất lý thuyết tinh gọn (`EquiBAN`, bản lưu trữ)
   - [02_critic_theory_review.md](round_1/02_critic_theory_review.md) — **Phản biện độc lập #1 (`ThermoBAN`): SỬA CHỮA LỚN (MAJOR REVISION)**

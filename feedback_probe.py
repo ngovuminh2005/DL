@@ -4,7 +4,8 @@ Self-contained: imports (never edits) models / hatinh / trainer / featurizer / u
 
 Stages (--stages, comma separated; default all):
   audit  empirical smoothed marginal baselines (pure data, seconds, no GPU)
-  A      BindingDB/random: DrugBAN Full vs Prot-only vs Drug-only + test-time modality permutation probes
+  A      BindingDB/random: DrugBAN Full vs Prot-only vs Drug-only (clean unimodal nets ProtOnlyNet / DrugOnlyNet,
+         built from DrugBAN's own encoders) + test-time modality permutation probes
   B      BindingDB/full.csv semi-cold splits (Unseen-Protein/Seen-Drug, Unseen-Drug/Seen-Protein) x {DrugBAN, HaTinh v2.0}
   X      extra cells for Panel B: HaTinh on BindingDB/random, DrugBAN + HaTinh on BindingDB/cluster
   plot   3-panel figure from probe_results.json
@@ -195,6 +196,89 @@ def _no_save(self):      # never write checkpoints / tables
     pass
 
 
+def _safe_test(self, dataloader="test"):
+    """Drop-in for Trainer.test: identical to the repo's, except the 'test' branch survives degenerate (saturated)
+    score distributions where roc_curve returns <= 5 thresholds (the original `thresholds[5:]` then crashes)."""
+    if dataloader != "test":
+        from trainer import Trainer
+        return Trainer.test(self, dataloader)
+    from sklearn.metrics import roc_curve, confusion_matrix, precision_score
+    from models import binary_cross_entropy, cross_entropy_logits
+    loss_sum, y_label, y_pred = 0.0, [], []
+    with torch.no_grad():
+        self.best_model.eval()
+        for v_d, v_p, labels in self.test_dataloader:
+            v_d, v_p, labels = v_d.to(self.device), v_p.to(self.device), labels.float().to(self.device)
+            score = self.best_model(v_d, v_p)[3]
+            n, loss = binary_cross_entropy(score, labels) if self.n_class == 1 else cross_entropy_logits(score, labels)
+            loss_sum += loss.item()
+            y_label += labels.cpu().tolist()
+            y_pred += n.cpu().tolist()
+    y_pred_a = np.asarray(y_pred)
+    auroc, auprc = roc_auc_score(y_label, y_pred_a), average_precision_score(y_label, y_pred_a)
+    fpr, tpr, thr = roc_curve(y_label, y_pred_a)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        prec = tpr / (tpr + fpr)
+        f1 = 2 * prec * tpr / (tpr + prec + 0.00001)
+    k = 5 if len(thr) > 5 else 0                      # fallback: use every threshold
+    if k == 0:
+        print(f"[warn] only {len(thr)} ROC thresholds (saturated scores); thresholded metrics use all of them")
+    f1s = np.nan_to_num(f1[k:], nan=0.0)
+    thred = thr[k:][int(np.argmax(f1s))]
+    y_hat = (y_pred_a >= thred).astype(int)
+    cm = confusion_matrix(y_label, y_hat, labels=[0, 1])
+    acc = (cm[0, 0] + cm[1, 1]) / cm.sum()
+    sens = cm[0, 0] / max(cm[0, 0] + cm[0, 1], 1)
+    spec = cm[1, 1] / max(cm[1, 0] + cm[1, 1], 1)
+    return (auroc, auprc, float(f1s.max()), sens, spec, acc, loss_sum / len(self.test_dataloader), thred,
+            precision_score(y_label, y_hat, zero_division=0))
+
+
+class _UniBase(torch.nn.Module):
+    """Shared by the unimodal probes: forward(v_d, v_p) -> (v_d, v_p, f, score) like DrugBAN's train mode."""
+
+    def __init__(self, cfg):
+        super().__init__()
+        from models import MLPDecoder
+        self.mlp_classifier = MLPDecoder(128, 256, 128, binary=1)
+
+
+class ProtOnlyNet(_UniBase):
+    """DrugBAN's ProteinCNN -> masked mean over sequence -> MLPDecoder. The drug input is ignored (no constant-graph BN)."""
+
+    def __init__(self, cfg):
+        super().__init__(cfg)
+        from models import ProteinCNN
+        p = cfg["PROTEIN"]
+        self.protein_extractor = ProteinCNN(p["EMBEDDING_DIM"], p["NUM_FILTERS"], p["KERNEL_SIZE"], p["PADDING"])
+        self.shrink = sum(k - 1 for k in p["KERNEL_SIZE"])       # valid-conv length loss
+
+    def forward(self, bg_d, v_p, mode="train"):
+        lens = (v_p != 0).sum(1)
+        h = self.protein_extractor(v_p)                           # [B, L', C]
+        valid = (lens - self.shrink).clamp(min=1)
+        mask = (torch.arange(h.size(1), device=h.device)[None] < valid[:, None]).to(h.dtype).unsqueeze(-1)
+        f = (h * mask).sum(1) / mask.sum(1).clamp(min=1)
+        return None, h, f, self.mlp_classifier(f)
+
+
+class DrugOnlyNet(_UniBase):
+    """DrugBAN's MolecularGCN -> mean over real atoms (virtual-node bit x[..., -1] == 0) -> MLPDecoder. Protein ignored."""
+
+    def __init__(self, cfg):
+        super().__init__(cfg)
+        from models import MolecularGCN
+        d = cfg["DRUG"]
+        self.drug_extractor = MolecularGCN(in_feats=d["NODE_IN_FEATS"], dim_embedding=d["NODE_IN_EMBEDDING"],
+                                           padding=d["PADDING"], hidden_feats=d["HIDDEN_LAYERS"])
+
+    def forward(self, bg_d, v_p, mode="train"):
+        h = self.drug_extractor(bg_d)                             # [B, N, C]
+        mask = (bg_d.x[..., -1] == 0).to(h.dtype).unsqueeze(-1)
+        f = (h * mask).sum(1) / mask.sum(1).clamp(min=1)
+        return h, None, f, self.mlp_classifier(f)
+
+
 def train_model(kind, tr, va, te, epochs, seed, drug_mode="real", prot_mode="real"):
     """tr/va/te: DataFrames (SMILES, Protein, Y). Returns (best_model, curves). Uses the repo's own Trainer classes."""
     import hatinh
@@ -223,7 +307,13 @@ def train_model(kind, tr, va, te, epochs, seed, drug_mode="real", prot_mode="rea
     else:
         class T(Trainer):
             save_result = _no_save
-        model = DrugBAN(**cfg).to(device)
+            test = _safe_test
+        if prot_mode == "real" and drug_mode == "blind":
+            model = ProtOnlyNet(cfg).to(device)
+        elif drug_mode == "real" and prot_mode == "blind":
+            model = DrugOnlyNet(cfg).to(device)
+        else:
+            model = DrugBAN(**cfg).to(device)
         opt = torch.optim.Adam(model.parameters(), lr=cfg.SOLVER.LR)
         trainer = T(model, opt, device, dl_tr, dl_va, dl_te, opt_da=None, discriminator=None, experiment=None, **cfg)
     t0 = time.time()
@@ -427,16 +517,29 @@ def plot(R, fig_path):
              ("Unseen-D / Seen-P\n(P, D1)->(P, D2)", ("B_DrugBAN_UnseenD", "filtered"), ("B_HaTinh_UnseenD", "filtered")),
              ("Seen-D / Unseen-P\n(P1, D)->(P2, D)", ("B_DrugBAN_UnseenP", "filtered"), ("B_HaTinh_UnseenP", "filtered")),
              ("Unseen-D / Unseen-P\n[cluster]", ("X_DrugBAN_cluster", "all"), ("X_HaTinh_cluster", "all"))]
+    # Known baselines, used (and labelled "(ref)") only when the corresponding run is missing, e.g. stage X skipped.
+    REF = {0: (0.9631, 0.9631), 3: (0.575, 0.6652)}      # cell index -> (DrugBAN, HaTinh v2.0)
     w, x = 0.38, np.arange(len(cells))
     for off, j, col, lab in ((-w / 2, 1, BLUE, "DrugBAN"), (w / 2, 2, ORANGE, "HaTinh v2.0 (ESM-2)")):
-        vals = [g(c[j][0], c[j][1], "auroc") for c in cells]
-        ax.bar(x + off, [0 if np.isnan(v) else v for v in vals], w, color=col, label=lab)
-        for xi, v in zip(x + off, vals):
-            ax.text(xi, (0 if np.isnan(v) else v) + 0.012, "n/a" if np.isnan(v) else f"{v:.3f}", ha="center", fontsize=8.5)
+        vals, is_ref = [], []
+        for ci, c in enumerate(cells):
+            v = g(c[j][0], c[j][1], "auroc")
+            r = np.isnan(v) and ci in REF
+            vals.append(REF[ci][j - 1] if r else v)
+            is_ref.append(r)
+        bars = ax.bar(x + off, [0 if np.isnan(v) else v for v in vals], w, color=col, label=lab)
+        for b, r in zip(bars, is_ref):
+            if r:
+                b.set_alpha(0.55)
+                b.set_hatch("//")
+                b.set_edgecolor("white")
+        for xi, v, r in zip(x + off, vals, is_ref):
+            txt = "n/a" if np.isnan(v) else (f"{v:.3f}\n(ref)" if r else f"{v:.3f}")
+            ax.text(xi, (0 if np.isnan(v) else v) + 0.012, txt, ha="center", fontsize=8.5)
     ax.axhline(0.5, color="k", ls="--", lw=0.8)
     ax.set_xticks(x)
     ax.set_xticklabels([c[0] for c in cells], fontsize=8)
-    ax.set_ylim(0, 1.08)
+    ax.set_ylim(0, 1.15)
     ax.set_ylabel("Test AUROC (BindingDB)")
     ax.legend(frameon=False, loc="lower left", fontsize=8.5)
     ax.set_title("B  Semi-cold generalization matrix", loc="left", fontweight="bold")
@@ -462,7 +565,7 @@ def plot(R, fig_path):
                frameon=False, fontsize=8, loc="best", ncol=2)
     fig.suptitle("feedback.png shortcut audit — BindingDB", x=0.06, ha="left", fontsize=12, fontweight="bold")
     os.makedirs(os.path.dirname(fig_path), exist_ok=True)
-    fig.savefig(fig_path, dpi=300)
+    fig.savefig(fig_path, dpi=300, bbox_inches="tight", pad_inches=0.2)
     plt.close(fig)
     print(f"[plot] saved {fig_path}")
 
