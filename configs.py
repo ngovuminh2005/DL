@@ -1,7 +1,7 @@
 from yacs.config import CfgNode as CN
 
 _C = CN()
-_C.METHOD = "DrugBAN"   # "DrugBAN" (baseline) | "HaTinh" | "EquiBAN" | "EquiBAN_v2"
+_C.METHOD = "DrugBAN"   # "DrugBAN" (baseline) | "HaTinh" | "EquiBAN" | "EquiBAN_v2" | "EquiBAN_v3"
 _C.VERSION = "baseline"
 
 # Drug feature extractor
@@ -98,6 +98,17 @@ _C.EQUIBAN.ESM_DIM = 480
 _C.EQUIBAN.ESM_MODEL = "facebook/esm2_t12_35M_UR50D"
 _C.EQUIBAN.LAMBDA_NULL = 0.0   # EquiBAN_v2: weight of the non-cognate null-grounding loss (0 = ablation B1)
 _C.EQUIBAN.GAMMA0 = 0.12       # EquiBAN_v2: occupancy hinge threshold for non-cognate pairs
+# EquiBAN_v3 (Round 3): see equiban_v3.py (all keys below are ignored by EquiBAN / EquiBAN_v2)
+_C.EQUIBAN.PROT_DROP = 0.20        # dropout inside the protein conv blocks and on the residual refinement
+_C.EQUIBAN.ALPHA_MAX = 0.60        # alpha = ALPHA_MAX * sigmoid(raw_alpha), alpha(0) = 0.20
+_C.EQUIBAN.SITE_TAU = 3.0          # site-measure logit scale: tau * tanh(s_site)
+_C.EQUIBAN.OUT_DROP = 0.15         # dropout on the pooled interaction vector f
+_C.EQUIBAN.PURITY_WEIGHT = True    # prior-preserving train-only entity-purity BCE weights (False = V3-A)
+_C.EQUIBAN.CONTRA_LAMBDA = 0.25    # same-entity opposite-label contrast weight (0 = plain shuffle sampler, V3-A)
+_C.EQUIBAN.CONTRA_TEMP = 1.0
+_C.EQUIBAN.PAIR_FRAC = 0.125       # fraction of each batch's rows that are guaranteed contrast pairs (<= 2 * pair_frac * B)
+_C.EQUIBAN.NULL_LAMBDA = 0.50      # weight of L_null^(3)
+_C.EQUIBAN.NULL_GAM_VAR_W = 2.0    # weight of Var(gamma_cf) inside L_null^(3)
 
 # Weights & Biases. MODE: "online" | "offline" | "disabled"
 _C.WANDB = CN()
