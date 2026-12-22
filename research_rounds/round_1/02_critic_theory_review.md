@@ -1,60 +1,63 @@
-# Round 1 Pre-Implementation Theory Review (Fresh Critic #1 — Q1 Area Chair Audit)
+# Phản Biện Lý Thuyết Trước Cài Đặt — Vòng 1 (Phản Biện Độc Lập #1)
 
-**Proposal Reviewed:** [01_theorist_proposal.md](01_theorist_proposal.md) (*ThermoBAN*) & [01_theorist_proposal_v2_equiban.md](01_theorist_proposal_v2_equiban.md) (*EquiBAN*)
-**Cross-Checked Against Codebase:** `models.py`, `ban.py`, `hatinh.py`, `featurizer.py`, `esm_embed.py`, `dataloader.py`, `trainer.py`, `main.py`, `REPORT.md`, `README.md`, `results/curves_biosnap.json`, `configs/*.yaml`.
-
----
-
-## Executive Verdict: **MAJOR REVISION (BLOCK IMPLEMENTATION IN CURRENT FORM)**
-
-There is **a genuine Q1 paper trapped inside Section 1**, buried beneath an over-engineered Franken-architecture, **broken propositions & equations**, a **9.1 GB ESM VRAM/disk bomb + RDKit `NaN` risk**, and **experimental confounding** (tripling LR against `REPORT.md`'s strict `5e-5` rule, inflating parameters by `+36%`, and injecting extra hand-engineered features).
-
-**Do NOT proceed to Claude Code implementation** until the Theorist strips out all bloat, fixes the broken math, restores strict apples-to-apples scientific controls (`LR = 5e-5`, `≤ 1.08M` params, exact `74-dim` canonical atoms, exact `esm_embed.py` 35M table, single loss), and delivers a razor-sharp distilled spec.
+**Tài liệu được phản biện:** [01_theorist_proposal.md](01_theorist_proposal.md) (*ThermoBAN*) & [01_theorist_proposal_v2_equiban.md](01_theorist_proposal_v2_equiban.md) (*EquiBAN*)  
+**Đối chiếu mã nguồn:** `models.py`, `ban.py`, `hatinh.py`, `featurizer.py`, `esm_embed.py`, `dataloader.py`, `trainer.py`, `main.py`, `REPORT.md`, `README.md`, `results/curves_biosnap.json`, `configs/*.yaml`.
 
 ---
 
-## 1. Clarity, Conceptual Elegance & Anti-AI-Slop Discipline
-- **Franken-model bloat called out**: Stacking 100-dim RDKit features + RWSE + BFS geodesics + Edge-Gated MPNN + parallel Graph Transformer + SwiGLU + 3-layer ESM `{6,9,12}` at `max_len=1200` + 8-D static AA table + Gated Dilated Conv + 656-dim concatenated interaction soup + 16 heuristic scalars + 4-term loss soup + 2-term CORAL/IM UDA is classic AI slop / kitchen-sink engineering.
-- **Buzzword audit**:
-  - Drop **"Transport"**: $P^{\text{d}\to\text{p}}$ and $P^{\text{p}\to\text{d}}$ normalize independently (not doubly-stochastic Sinkhorn OT). Name it accurately: **Grand-Canonical / Langmuir Solvent-Sink Bilinear Attention**.
-  - Drop **8-D static AA lookup table**: already spanned by the 480-dim ESM-2 residue embedding.
-  - Drop **multi-term loss soup** ($\mathcal{L}_{\text{rank}}, \mathcal{L}_{\text{align}}, \mathcal{L}_{\text{pkt}}$): replace with **ONE** single, clean, fully defined loss ($\mathcal{L}_{\text{BCE}}^{(\varepsilon)}$).
-- **The 2 Genuine Q1 Core Ideas Worth Keeping**:
-  1. **Grand-Canonical (Solvent-Sink) Intensive Bilinear Attention**: Replaces `DrugBAN`'s unnormalized, positive-orthant (`ReLU`), extensive quartic bilinear sum (`BANLayer`, variance $\propto N_b^2 L_b^2$, $+b_h$ marginal shortcut) with signed hyperspherical interaction competing against an unbound solvent reference state—enabling null-binding rejection ($\omega^{\text{bound}} \to 0$ on true negatives) and $\mathcal{O}(1)$ intensive pocket readout.
-  2. **Bounded Hyperspherical Log-Odds Head (`LayerNorm`-only, zero `BatchNorm`)**: Replaces `DrugBAN`'s 10 `BatchNorm` layers and unbounded `MLPDecoder` with $\ell_b = s \langle \hat{\mathbf{w}}, \hat{\mathbf{z}}_b \rangle + b_0$ ($s \in (0, s_{\max}]$), structurally eliminating Soudry-style $\|\mathbf{w}\| \to \infty$ Test Loss explosion under AUROC checkpointing.
-  3. **Minimal Supporting Component**: Lightweight bond- & topology-aware GNN strictly on the **exact 74-dim canonical atom features** + `featurizer.py`'s existing 4 bond types (shared low-rank edge projection, degree-normalized message passing + pure-graph RWSE computed solely from $\mathbf{A}$), keeping total trainable parameters **`≤ 1.08M`**.
+## Kết Luận: **SỬA CHỮA LỚN — CHẶN CÀI ĐẶT Ở PHƯƠNG ÁN HIỆN TẠI (MAJOR REVISION)**
+
+Mục 1 chứa **một ý tưởng bài báo Q1 đích thực**, nhưng đang bị chôn vùi dưới kiến trúc chắp vá quá đà, **một số mệnh đề & công thức toán sai**, **nguy cơ phình 9.1 GB VRAM/đĩa từ ESM đa tầng + lỗi `NaN` từ RDKit**, và **nhiễu đối chứng thực nghiệm** (tăng LR gấp 3 lần so với quy tắc `5e-5` của `REPORT.md`, phình tham số `+36%`, và thêm nhiều đặc trưng thủ công).
+
+**Chưa được phép triển khai mã** cho tới khi cắt bỏ hoàn toàn phần thừa, sửa dứt điểm lỗi toán học, khôi phục đối chứng công bằng (`LR = 5e-5`, $\le 1.08\text{M}$ tham số, đúng `74-D` nguyên tử chuẩn, đúng bảng `esm_embed.py` 35M, 1 hàm loss duy nhất), và chốt đặc tả tinh gọn.
 
 ---
 
-## 2. Mathematical, Logical & Systems Flaws Found
+## 1. Tính Sắc Nét, Tối Giản & Kỷ Luật Chống Chắp Vá
 
-1. **Quadratic $\omega^2$ Double-Multiplication Dead-Sink Bug** (present in BOTH `ThermoBAN` and `EquiBAN`):
-   Since $\sum_j P(j|i) = \omega_i \in (0,1)$, the weighted partner vector $\bar{\mathbf{u}}$ (or $\mathbf{z}_{h,i}$) *already* scales linearly with $\omega$. Multiplying by $\omega$ a **second time** in the numerator ($\sum \omega \cdot \mathbf{z} / (1 + \sum \omega)$) makes the readout scale as $\omega^2$ and creates a vanishing-gradient dead zone when $\omega$ is small.
-   - **Exact Fix**: Drop the duplicate outer $\omega$ factor: $\mathbf{f} = \frac{\sum (\tilde{\mathbf{v}} \odot \bar{\mathbf{u}})}{1 + \sum \omega}$ (first-order linear vanishing as $\omega \to 0$, exact $\mathcal{O}(1)$ intensiveness for any pocket size $K$).
-2. **False Asymptotics in Proposition 1(c) & Length-Leaking Scalars**:
-   In $P_{i,\mathcal{S}^*} = \frac{KA}{e^{\mu}(L_b/L_0)^{\beta} + KA + (L_b - K)c_0}$, setting $\beta = 1$ does **NOT** stabilize the pocket-to-background ratio as $L_b \to \infty$ (both bulk sum and solvent sink grow as $\mathcal{O}(L_b)$). What $\beta=1$ *actually* stabilizes is **null-binding bulk-noise occupancy** $\omega_{\text{null}} = \frac{c_0}{e^\mu/L_0 + c_0}$ independent of $L_b$, while an active pocket of size $K$ dominates whenever $K e^{\tau s^*} \gg L_b c_0$. Also delete the length-leaking scalars $\frac{1}{L_b}\sum_j \omega_j^{\text{pocket}}$ and $\text{LSE}(S) - \ln(N_b L_b)$.
-3. **Proposition 2 Chain-Rule Tautology**:
-   $\frac{\partial \mathcal{L}_{\text{rank}}}{\partial s} = 0$ does not decouple ranking from calibration when $\mathcal{L}_{\text{rank}}$ collapses $c^+ \to +1, c^- \to -1$ (driving $s \to s_{\max}$ through BCE). Drop $\mathcal{L}_{\text{rank}}$ and prove the **exact finite-minimizer & OOD worst-case NLL upper bound** of label-smoothed BCE on bounded cosine logits ($s^* \le \ln\frac{2-\varepsilon}{\varepsilon}$, worst-case NLL $\le \ln(1 + e^{s_{\max}+|b_0|})$) vs. `MLPDecoder`'s unbounded divergence.
-4. **Proposition 3 Is Mathematically False**:
-   With affine `LayerNorm` shifts ($\gamma=0, \beta=1$) or constant coordinates in $\hat{\mathbf{g}}_d \odot \hat{\mathbf{g}}_p$, multiplicative fusion followed by linear projection *can* construct exact additive univariate shortcuts $w_1\psi_p(p) + w_2\psi_d(d)$. Also InfoNCE suffers false-negative collisions in BindingDB congeneric series. Delete Prop 3 and $\mathcal{L}_{\text{align}}$; instead use bias-free, zero-centered value projections (no `ReLU`, no `+h_bias`) to eliminate `DrugBAN`'s initialization-time positive-mean shortcut bias.
-5. **RDKit `GasteigerCharge` `NaN`/`Inf` Crash**:
-   `featurizer.py` contains 43 elements including metals/metalloids (`Pt, Fe, Zn, As, Hg, ...`) where `ComputeGasteigerCharges` returns `NaN`/`Inf`. Stick to exact 74-dim `featurizer.py` features.
-6. **9.1 GB ESM-2 `{6,9,12} × 1200` Bomb + Pre-LN Scale Bug + RoPE Extrapolation**:
-   `EsmModel` only applies `emb_layer_norm_after` to layer 12 (not layers 6/9), `max_position_embeddings=1026` (untrained RoPE angles above 1022), and 3 layers × 1200 explodes table size to 9.1 GB. Reuse exact `esm_embed.py` (`esm2_t12_35M_UR50D`, `max_len=1022`) and exclude the frozen `table` buffer from `deepcopy`!
+- **Cắt bỏ phần chắp vá**: Ghép cùng lúc `100-D` đặc trưng RDKit + RWSE + BFS + Edge-Gated MPNN + Graph Transformer song song + SwiGLU + ESM 3 tầng `{6,9,12}` dài `1200` + bảng AA `8-D` tĩnh + Gated Dilated Conv + vector ghép `656-D` + 16 vô hướng heuristic + hàm loss 4 thành phần + UDA 2 thành phần là thiết kế quá nặng nề, khó quy nhân quả.
+- **Chuẩn hóa thuật ngữ**:
+  - Bỏ từ **"Transport"**: $P^{\text{d}\to\text{p}}$ và $P^{\text{p}\to\text{d}}$ chuẩn hóa độc lập (không phải Sinkhorn OT song ngẫu nhiên). Gọi chính xác là **Grand-Canonical / Langmuir Solvent-Sink Bilinear Attention**.
+  - Bỏ **bảng AA tĩnh `8-D`**: thông tin này đã nằm trong vector ESM-2 `480-D`.
+  - Bỏ **tổ hợp loss 4 thành phần** ($\mathcal{L}_{\text{rank}}, \mathcal{L}_{\text{align}}, \mathcal{L}_{\text{pkt}}$): chỉ giữ **DUY NHẤT 1 loss** ($\mathcal{L}_{\text{BCE}}^{(\varepsilon)}$).
+- **2 ý tưởng cốt lõi chuẩn Q1 cần giữ + 1 nâng cấp tối thiểu**:
+  1. **Grand-Canonical (Solvent-Sink) Intensive Bilinear Attention**: Thay tổng bậc 4 không chuẩn hóa trong góc phần tư dương (`ReLU`, phương sai $\propto N_b^2 L_b^2$, đường tắt `+b_h`) của `DrugBAN` bằng tương tác siêu cầu có dấu cạnh tranh với trạng thái dung môi không gắn — cho phép bác bỏ mẫu không gắn ($\omega^{\text{bound}} \to 0$) và readout nội tại $\mathcal{O}(1)$.
+  2. **Đầu Log-Odds Siêu Cầu Chuẩn Chặn (`LayerNorm` thuần, `0` BatchNorm)**: Thay 10 tầng `BatchNorm` và `MLPDecoder` không chặn của `DrugBAN` bằng $\ell_b = s \langle \hat{\mathbf{w}}, \hat{\mathbf{z}}_b \rangle + b_0$ ($s \in (0, s_{\max}]$), triệt tiêu tận gốc phân kỳ $\Vert\mathbf{w}\Vert \to \infty$ gây nổ Test Loss khi chọn checkpoint theo AUROC.
+  3. **Nâng cấp GNN tối thiểu trong ngân sách tham số**: GNN nhận biết liên kết & tô-pô thuần túy trên đúng **`74-D` nguyên tử chuẩn** + `4` loại liên kết sẵn có trong `featurizer.py` (chiếu cạnh chia sẻ ít tham số, truyền tin chuẩn hóa bậc + RWSE tính thuần từ $\mathbf{A}$), giữ tổng tham số huấn luyện **$\le 1.08\text{M}$**.
 
 ---
 
-## 3. Scientific Fairness & Protocol Violations
-1. **Disqualifying LR Inflation**: Primary runs MUST use **`SOLVER.LR = 5e-5`** (matching `REPORT.md` §1's golden rule), `BATCH_SIZE = 64` (random) / `32` (cluster), `MAX_EPOCH = 100`, `SEED = 42`.
-2. **Parameter Budget Inflation**: Cap trainable parameters at **`≤ 1.08M`** (matching `DrugBAN` 1.07M / `HaTinh v2.0` 1.08M).
-3. **Input Feature Confounding**: Exact `74-dim` `featurizer.py` atoms + existing 4 bond types + pure-graph RWSE from $\mathbf{A}$, and exact `esm_embed.py` 35M table.
-4. **Dual Cluster Reporting**: Keep exact `Trainer.test()` metrics untouched (`DECODER.BINARY: 1` everywhere), AND additionally report **Last-Epoch (Epoch 100) AUROC/AUPRC/Test Loss**, **Late-Training Stability** (`AUROC_best - AUROC_ep100`), **ECE / Brier Score**, and **fixed `p=0.5` Acc/F1**.
+## 2. Sáu Lỗi Toán Học, Logic & Hệ Thống Đã Phát Hiện
+
+1. **Lỗi bồn chết bậc hai $\omega^2$** (có trong cả `ThermoBAN` và `EquiBAN`):
+   Vì $\sum_j P(j \mid i) = \omega_i \in (0, 1)$, vector đối tác có trọng số $\bar{\mathbf{u}}$ (hoặc $\mathbf{z}_{h,i}$) *vốn đã* tỷ lệ tuyến tính với $\omega$. Nhân thêm $\omega$ **lần thứ hai** ở tử số ($\sum \omega \cdot \mathbf{z} / (1 + \sum \omega)$) làm readout thu nhỏ theo $\omega^2$ và tạo vùng triệt tiêu gradient khi $\omega$ nhỏ.
+   - **Cách sửa**: Bỏ nhân tử $\omega$ thừa bên ngoài: $\mathbf{f} = \frac{\sum (\tilde{\mathbf{v}} \odot \bar{\mathbf{u}})}{1 + \sum \omega}$ (triệt tiêu bậc nhất theo $\omega \to 0$, nội tại $\mathcal{O}(1)$ với mọi kích thước túi $K$).
+2. **Tiệm cận sai ở Mệnh đề 1(c) & vô hướng rò rỉ độ dài**:
+   Trong $P_{i,\mathcal{S}^*} = \frac{KA}{e^{\mu}(L_b/L_0)^{\beta} + KA + (L_b - K)c_0}$, đặt $\beta = 1$ **KHÔNG** giữ ổn định tỷ lệ túi/nền khi $L_b \to \infty$ (cả tổng nền lẫn bồn dung môi đều tăng theo $\mathcal{O}(L_b)$). Thứ mà $\beta = 1$ *thực sự* ổn định là **độ chiếm dụng nhiễu nền khi không gắn** $\omega_{\text{null}} = \frac{c_0}{e^\mu/L_0 + c_0}$ độc lập $L_b$, còn túi kích thước $K$ chỉ thắng thế khi $K e^{\tau s^*} \gg L_b c_0$. Đồng thời xóa các vô hướng rò rỉ độ dài $\frac{1}{L_b}\sum_j \omega_j^{\text{pocket}}$ và $\text{LSE}(S) - \ln(N_b L_b)$.
+3. **Ngụy biện quy tắc dây chuyền ở Mệnh đề 2**:
+   $\frac{\partial \mathcal{L}_{\text{rank}}}{\partial s} = 0$ không tách được ranking khỏi hiệu chuẩn nếu $\mathcal{L}_{\text{rank}}$ ép $c^+ \to +1, c^- \to -1$ (gián tiếp đẩy $s \to s_{\max}$ qua BCE). Hãy bỏ $\mathcal{L}_{\text{rank}}$ và chứng minh **nghiệm cực tiểu hữu hạn & chặn trên NLL OOD** của BCE làm mượt trên logit cosin chặn ($s^* \le \ln\frac{2-\varepsilon}{\varepsilon}$, NLL xấu nhất $\le \ln(1 + e^{s_{\max} + \vert b_0 \vert})$).
+4. **Mệnh đề 3 sai về mặt toán học**:
+   Khi có `LayerNorm` affine ($\gamma = 0, \beta = 1$) hoặc tọa độ hằng trong $\hat{\mathbf{g}}_d \odot \hat{\mathbf{g}}_p$, hợp nhất nhân nối với chiếu tuyến tính *vẫn* dựng được đường tắt cộng tính đơn biến $w_1\psi_p(p) + w_2\psi_d(d)$. Ngoài ra InfoNCE bị va chạm mẫu âm giả trong dãy đồng đẳng BindingDB. Hãy xóa Mệnh đề 3 và $\mathcal{L}_{\text{align}}$; thay vào đó dùng chiếu value không bias, tâm 0 (không `ReLU`, không `+h_bias`) để loại bỏ thiên lệch dương ban đầu của `DrugBAN`.
+5. **Nguy cơ crash `NaN`/`Inf` từ RDKit `GasteigerCharge`**:
+   `featurizer.py` chứa 43 nguyên tố gồm nhiều kim loại/á kim (`Pt, Fe, Zn, As, Hg, ...`) khiến `ComputeGasteigerCharges` trả về `NaN`/`Inf`. Phải giữ nguyên `74-D` chuẩn của `featurizer.py`.
+6. **Phình 9.1 GB từ ESM-2 `{6,9,12} × 1200` + lỗi tỷ lệ Pre-LN + ngoại suy RoPE**:
+   `EsmModel` chỉ áp `emb_layer_norm_after` ở tầng 12 (không áp cho tầng 6/9), `max_position_embeddings=1026` (góc RoPE chưa huấn luyện trên 1022), và 3 tầng $\times 1200$ làm bảng phình lên 9.1 GB. Hãy tái sử dụng nguyên `esm_embed.py` (`esm2_t12_35M_UR50D`, `max_len=1022`) và tách bảng `table` đóng băng khỏi `deepcopy`.
 
 ---
 
-## 4. Mandatory Blocking Checklist Before Implementation
-- [ ] Ruthless anti-slop pruning: single loss $\mathcal{L}_{\text{BCE}}^{(\varepsilon)}$, exact `74-dim` atoms, exact `esm_embed.py` 35M (`max_len=1022`), zero UDA in Round 1.
-- [ ] Parameter-matched architecture **`≤ 1.08M` trainable params**, 0 `BatchNorm` layers, `SOLVER.LR = 5e-5`.
-- [ ] Fix $\omega^2$ dead-sink bug + verify $O(1)$ Hadamard feature variance (watch $1/\sqrt{d}$ shrinkage on unit-sphere Hadamard products!).
-- [ ] Fix Propositions 1, 2, 3 honestly and state every exact hyperparameter & initialization (including $\mu_h^0$ so initial $\omega \approx 0.5$).
-- [ ] Include the 3 concrete mechanistic diagnostics (size-invariance & null-binding occupancy, 100-epoch calibration trajectory, 4-step cumulative ablation).
+## 3. Yêu Cầu Công Bằng Khoa Học & Giao Thức
+
+1. **Không tăng LR gây nhiễu đối chứng**: Các lần chạy chính bắt buộc dùng **`SOLVER.LR = 5e-5`** (khớp quy tắc của `REPORT.md` §1), `BATCH_SIZE = 64` (random) / `32` (cluster), `MAX_EPOCH = 100`, `SEED = 42`.
+2. **Ngân sách tham số ngang bằng**: Giới hạn tham số huấn luyện **$\le 1.08\text{M}$** (tương đương `DrugBAN` `1.07M` / `HaTinh v2.0` `1.08M`).
+3. **Đầu vào công bằng**: Đúng `74-D` nguyên tử từ `featurizer.py` + `4` loại liên kết sẵn có + RWSE tính thuần từ $\mathbf{A}$, và đúng bảng 35M từ `esm_embed.py`.
+4. **Báo cáo kép trên cluster**: Giữ nguyên toàn bộ chỉ số `Trainer.test()` (`DECODER.BINARY: 1` mọi nơi), ĐỒNG THỜI báo cáo thêm **Epoch 100 AUROC/AUPRC/Test Loss**, **Độ ổn định cuối huấn luyện** ($\text{AUROC}_{\text{best}} - \text{AUROC}_{\text{ep100}}$), **ECE / Brier Score**, và **Acc/F1 tại ngưỡng cố định `p=0.5`**.
+
+---
+
+## 4. Danh Sách Kiểm Tra Bắt Buộc Trước Khi Cài Đặt
+
+- [ ] Tối giản triệt để: 1 hàm loss $\mathcal{L}_{\text{BCE}}^{(\varepsilon)}$, đúng `74-D` nguyên tử, đúng `esm_embed.py` 35M (`max_len=1022`), không UDA trong Vòng 1.
+- [ ] Khớp ngân sách tham số **$\le 1.08\text{M}$**, `0` tầng `BatchNorm`, `SOLVER.LR = 5e-5`.
+- [ ] Sửa lỗi bồn chết $\omega^2$ + kiểm tra phương sai $\mathcal{O}(1)$ của tích Hadamard (tránh suy giảm $1/\sqrt{d}$ trên siêu cầu đơn vị).
+- [ ] Sửa trung thực các Mệnh đề 1, 2, 3 và nêu rõ toàn bộ siêu tham số & khởi tạo (gồm $\mu_h^{(0)}$ để $\omega^{(0)} \approx 0.5$).
+- [ ] Kèm 3 chẩn đoán cơ chế cụ thể (bất biến kích thước & độ chiếm dụng không gắn, quỹ đạo hiệu chuẩn 100 epoch, bảng ablation tích lũy 4 bước).

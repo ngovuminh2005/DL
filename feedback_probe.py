@@ -13,7 +13,7 @@ Finished runs are cached in probe_results.json and skipped on re-launch (use --f
 import os
 os.environ.setdefault("OMP_NUM_THREADS", "2")
 os.environ.setdefault("MKL_NUM_THREADS", "2")
-os.environ.setdefault("ESM_CACHE", "/dev/shm/esm_cache")     # must be set before esm_embed is imported
+os.environ.setdefault("ESM_CACHE", "./cache")     # must be set before esm_embed is imported
 os.environ.setdefault("TQDM_DISABLE", "1")
 os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
 
@@ -470,8 +470,8 @@ def plot(R, fig_path):
 # ============================================================================ main
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--out-dir", default="/home/exouser/DL/result/feedback_probe")
-    ap.add_argument("--fig-path", default="/home/exouser/DL/research_rounds/round_1/figures/feedback_shortcut_audit.png")
+    ap.add_argument("--out-dir", default="result/feedback_probe")
+    ap.add_argument("--fig-path", default="research_rounds/round_1/figures/feedback_shortcut_audit.png")
     ap.add_argument("--stages", default="audit,A,B,X,plot")
     ap.add_argument("--epochs", type=int, default=30)
     ap.add_argument("--seed", type=int, default=42)

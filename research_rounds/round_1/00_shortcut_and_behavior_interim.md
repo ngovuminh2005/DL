@@ -1,7 +1,7 @@
-# Báo Cáo Kiểm Định Shortcut & Hành Vi Model Trên Server (Tạm Thời — Vòng 1)
+# Báo Cáo Kiểm Định Shortcut & Hành Vi Model (Tạm Thời — Vòng 1)
 
 **Thời điểm**: 2026-12-22 12:47 UTC  
-**Phạm vi**: Xác thực thực nghiệm giả thuyết shortcut từ `feedback.png` trên dữ liệu gốc, kiểm định trực tiếp **7 checkpoint gốc (`DrugBAN` & `HaTinh v2.0`)** từ Drive, và tổng hợp hành vi các model đang/đã chạy trên server H100 (`EquiBAN A3` & `feedback_probe.py`).
+**Phạm vi**: Xác thực thực nghiệm giả thuyết shortcut từ `feedback.png` trên dữ liệu gốc, kiểm định trực tiếp **7 checkpoint gốc (`DrugBAN` & `HaTinh v2.0`)**, và tổng hợp hành vi các model thực nghiệm (`EquiBAN A3` & `feedback_probe.py`).
 
 ![Kiểm định Shortcut & Hiệu chuẩn trên 7 Checkpoint Gốc](figures/drugban_ht_shortcut_audit.png)
 
@@ -49,7 +49,7 @@ Dùng phép kiểm định hoán vị thuốc (**Drug-Shuffled**: ghép protein 
 
 ---
 
-## 3. Hành vi các model đã & đang train trên server tới thời điểm hiện tại
+## 3. Hành vi các model thực nghiệm tới thời điểm hiện tại
 
 ### 3.1 `EquiBAN A3` trên `BioSNAP random` (Hoàn tất 100 epoch, `1,047,978` params, `0` BatchNorm)
 - **Kết quả chính**: `AUROC 0.9281` | **`AUPRC 0.9293`** | **`Acc 0.8671`** | `F1 0.8663` | **`Test Loss 0.3977`** (Best ep `29`; ep 100: AUROC `0.9217`, Loss `0.4420`).
@@ -64,7 +64,7 @@ Dùng phép kiểm định hoán vị thuốc (**Drug-Shuffled**: ghép protein 
 
 ### 3.2 `EquiBAN A3` trên `BindingDB random` (Đang chạy ~epoch 42/100)
 - Đỉnh tạm thời tại **ep 36**: **`val_loss = 0.2597`** (hiệu chuẩn vượt xa `0.3435` của HT v2.0), `val_auroc = 0.9597`, `val_auprc = 0.9440`; ep 37–42 đang chững/lùi nhẹ (`val_auroc 0.9585`, `val_loss 0.2620`).
-- **Tín hiệu cảnh báo sớm**: Lặp lại đúng kịch bản đỉnh sớm của `BioSNAP random` — hiệu chuẩn xuất sắc nhưng bị trần sớm quanh `~0.960` do chưa tháo khóa dropout GNN + độ thưa túi gắn + khử shortcut biên. Sau khi xong `BindingDB random`, `task-166` sẽ chạy tiếp `BioSNAP cluster` và `BindingDB cluster`.
+- **Tín hiệu cảnh báo sớm**: Lặp lại đúng kịch bản đỉnh sớm của `BioSNAP random` — hiệu chuẩn xuất sắc nhưng bị trần sớm quanh `~0.960` do chưa tháo khóa dropout GNN + độ thưa túi gắn + khử shortcut biên. Sau khi hoàn tất `BindingDB random`, chuỗi thực nghiệm sẽ chạy tiếp `BioSNAP cluster` và `BindingDB cluster`.
 
 ### 3.3 Thí nghiệm `feedback_probe.py` (Đang chạy song song)
 - Đang hoàn tất kiểm định neural **Probe A** (Protein-Only vs Drug-Only trên `DrugBAN` `BindingDB random`) và **Probe B** (ma trận **2×2 Semi-Cold** nguyên bản của `feedback.png`: *Unseen-Protein / Seen-Drug* vs *Unseen-Drug / Seen-Protein* cho cả `DrugBAN` và `HaTinh v2.0`).

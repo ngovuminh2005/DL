@@ -1,33 +1,51 @@
-# Round 1 Pre-Implementation Review of Revised Proposal: **EquiBAN (`v2`)** (Fresh Critic #1 Addendum)
+# Phản Biện Bổ Sung Cho Đề Xuất Tinh Gọn: **EquiBAN (`v2`)** (Phản Biện Độc Lập #1)
 
-**Reviewed File:** [01_theorist_proposal_v2_equiban.md](01_theorist_proposal_v2_equiban.md)
+**Tài liệu được phản biện:** [01_theorist_proposal_v2_equiban.md](01_theorist_proposal_v2_equiban.md)
 
-## Executive Verdict: **CONDITIONAL GO — Fix 5 Surgical Mathematical & Protocol Traps Before Coding**
+## Kết Luận: **CHẤP THUẬN CÓ ĐIỀU KIỆN — SỬA 5 BẪY TOÁN HỌC & GIAO THỨC TRƯỚC KHI VIẾT MÃ (CONDITIONAL GO)**
 
-`EquiBAN` (`v2`) is a night-and-day conceptual leap over `v1` (zero loss soup, crisp 3-sentence whiteboard story anchored on `DrugBAN`, clean 5-part mechanistic analysis plan). However, hand-checking Section 2.1 & 2.4 uncovered **three critical mathematical bugs** and **fairness/memory traps** that MUST be fixed before implementation:
+`EquiBAN` (`v2`) tiến bộ vượt bậc so với `v1` (0 hàm loss phụ, mạch ý tưởng 3 câu sắc bén bám sát `DrugBAN`, kế hoạch phân tích cơ chế rõ ràng). Tuy nhiên, kiểm tra tay Mục 2.1 và 2.4 phát hiện **3 lỗi toán học chí mạng** cùng các bẫy công bằng/bộ nhớ bắt buộc phải sửa trước khi cài đặt:
 
 ---
 
-## 1. Bug #1: $\frac{L}{L_0}\exp(\beta_h \mu_h)$ Doubles Down on Length Dilution!
-For a fixed $K$-residue binding pocket ($K \approx 15$) inside a protein of length $L$:
-$$P_h(\mathcal{S}^* \mid i) = \frac{K e^{\beta_h s_{\text{pkt}}}}{\frac{L}{L_0} e^{\beta_h \mu_h} + K e^{\beta_h s_{\text{pkt}}} + (L - K)\cdot 1}.$$
-Because the solvent barrier scales linearly with $L$, increasing protein length $100 \to 1200$ drops pocket occupancy from `0.946` to `0.591` (**−36% length dilution!**).
-- **Exact Physical & Mathematical Fix**: In Langmuir adsorption, bulk-water solvent chemical potential is an **intensive constant** independent of non-binding receptor domains:
-  $$Z_{\text{solv},h} = L_0 \exp(\beta_h \mu_h) \qquad (L_0 = 400 \text{ fixed constant, NOT } L_b!).$$
-  With $\beta = 12, \mu = 0.25, K=15, s_{\text{pkt}}=0.65$: pocket occupancy is **`0.818`** at $L=100$ and **`0.799`** at $L=1200$ (**invariant within 1.9% across a $12\times$ length span!**), while non-binders ($y=0$) are strongly rejected ($\theta_{\text{null}} = 0.012$ at $L=100$, $0.130$ at $L=1200$).
+## 1. Lỗi #1: $\frac{L}{L_0}\exp(\beta_h \mu_h)$ Làm Pha Loãng Theo Độ Dài Protein
 
-## 2. Bug #2: $\theta^2$ Vanishing Gradient, $1/\sqrt{d}$ Collapse, & `LayerNorm` Erasing Null-Binding Rejection
-1. **Remove duplicate $\theta_{h,i}$**: Since $\sum_j P_h(j|i) = \theta_{h,i}$, multiplying $\mathbf{z}_{h,i}$ by $\theta_{h,i}$ again yields $\propto \theta^2$ vanishing gradients.
-2. **Restore $\mathcal{O}(1)$ variance with $\sqrt{d}$**: For $\hat{\mathbf{v}}, \hat{\mathbf{q}} \in \mathbb{S}^{d-1}$, $\|\hat{\mathbf{v}} \odot \hat{\mathbf{q}}\|_2 \approx 1/\sqrt{d}$. Use:
-   $$\mathbf{z}_{h,i} = \sqrt{d}\,\tilde{\mathbf{v}}_{h,i} \odot \sum_{j=1}^{L_b} P_h(j \mid i)\,\tilde{\mathbf{q}}_{h,j}, \qquad \mathbf{f}_h = \frac{\sum_{i=1}^{N_b} M_{d,i}\,\mathbf{z}_{h,i}}{m_0 + \sum_{i=1}^{N_b} M_{d,i}\,\theta_{h,i}} \quad (m_0 = 4.0).$$
-3. **Solvent-Pole Lifting (CRITICAL!)**: Applying `LayerNorm` directly to $\mathbf{f}$ (or projecting directly onto $\mathbb{S}^{127}$) is scale-invariant: $\text{LN}(\alpha \tilde{\mathbf{f}}) \equiv \text{LN}(\tilde{\mathbf{f}})$, which **amplifies tiny non-binder noise ($\mathbf{f} \to \mathbf{0}$) back to unit norm**, completely destroying null-binding rejection!
-   - **Fix**: Never apply `LayerNorm` directly to $\mathbf{f}$. Lift through $\mathbf{h}_0 = \mathbf{W}_0 \mathbf{f} + \mathbf{b}_{\text{solv}}$ (learnable solvent pole bias $\mathbf{b}_{\text{solv}}$!) *before* residual `LayerNorm` blocks, so $\mathbf{f} \to \mathbf{0}$ maps every non-binder cleanly to a deterministic **Unbound Solvent Pole** $\hat{\mathbf{z}}_{\text{solv}} \in \mathbb{S}^{127}$.
-4. **Fix `BINARY == 2` loss**: Recover `ell = score[:, 1] - score[:, 0]` in `loss_fn` so label smoothing $\varepsilon$ is active on cluster runs.
+Với một túi gắn cố định gồm $K$ residue ($K \approx 15$) nằm trong protein dài $L$:
 
-## 3. Fairness, Parameter Parity (`≤ 1.08M`), & Systems Fixes
-- **Strict Controls**: Anchor primary benchmark at **`SOLVER.LR = 5e-5`**, **`≤ 1.08M` trainable params**, **exact `74-dim` canonical atoms** (no `GasteigerCharge` NaN risk, no duplicate `FormalCharge`), and **exact `1-layer ESM-2 35M` (`max_len=1022`)** (`esm_embed.py` cached table, zero-copy shared pointer across `train_model` / `ema_model` / `best_model`).
-- **Zero Target-Test Peeking**: Never grid-search $(\mu, \varepsilon)$ on `cluster` splits where `val == target_test`. Use staggered multi-head initialization $\boldsymbol{\mu}^{(0)} = [0.15, 0.22, 0.30, 0.38]$, $\boldsymbol{\beta}^{(0)} = [6, 8, 10, 12]$, fixed $\varepsilon = 0.05$, and report **BOTH `Best-Epoch` AND `Epoch-100` stability + ECE**.
-- **Clean Factorized Isolation**:
-  - **Row 1 (`EquiBAN-Core` @ `LR=5e-5`, `74-dim`, `1-layer ESM 1022`)**: Isolates `EquiBAN` attention + Solvent-Pole Hyperspherical Head + `LayerNorm`-only hygiene.
-  - **Row 2 (`EquiBAN + Bond/Dist Molecular Encoder` @ `LR=5e-5`, `≤ 1.08M` params)**: Isolates breaking the BindingDB random `0.9631` ceiling via bond/topological expressivity.
-  - *(Note: If multi-layer ESM `{6,9,12}` is ever tested later, apply offline per-layer `F.layer_norm` before fp16 and deduplicate cache per dataset.)*
+$$
+P_h(\mathcal{S}^* \mid i) = \frac{K e^{\beta_h s_{\text{pkt}}}}{\frac{L}{L_0} e^{\beta_h \mu_h} + K e^{\beta_h s_{\text{pkt}}} + (L - K)\cdot 1}.
+$$
+
+Do hàng rào dung môi tăng tuyến tính theo $L$, tăng độ dài protein từ `100 → 1200` làm độ chiếm dụng túi gắn tụt từ `0.946` xuống `0.591` (**pha loãng −36% theo độ dài**).
+
+- **Cách sửa vật lý & toán học chính xác**: Trong hấp phụ Langmuir, thế hóa học của dung môi nước là một **hằng số nội tại** không phụ thuộc các miền không gắn của thụ thể:
+
+$$
+Z_{\text{solv},h} = L_0 \exp(\beta_h \mu_h), \qquad L_0 = 400.
+$$
+
+(Trong đó $L_0 = 400$ là hằng số cố định, **KHÔNG** nhân $L_b$.)
+
+Với $\beta = 12, \mu = 0.25, K = 15, s_{\text{pkt}} = 0.65$: độ chiếm dụng túi là **`0.818`** ở $L = 100$ và **`0.799`** ở $L = 1200$ (**ổn định trong biên độ 1.9% qua khoảng độ dài gấp $12\times$**), đồng thời bác bỏ mạnh cặp không gắn ($\theta_{\text{null}} = 0.012$ ở $L=100$, $0.130$ ở $L=1200$).
+
+## 2. Lỗi #2: Triệt Tiêu Gradient $\theta^2$, Suy Giảm $1/\sqrt{d}$ & `LayerNorm` Xóa Sạch Tín Hiệu Không Gắn
+
+1. **Bỏ nhân tử $\theta_{h,i}$ bị lặp**: Vì $\sum_j P_h(j \mid i) = \theta_{h,i}$, nhân $\mathbf{z}_{h,i}$ thêm lần nữa với $\theta_{h,i}$ gây suy giảm gradient theo $\theta^2$.
+2. **Khôi phục phương sai $\mathcal{O}(1)$ bằng $\sqrt{d}$**: Với $\hat{\mathbf{v}}, \hat{\mathbf{q}} \in \mathbb{S}^{d-1}$, ta có $\Vert\hat{\mathbf{v}} \odot \hat{\mathbf{q}}\Vert_2 \approx 1/\sqrt{d}$. Cần chuẩn hóa lại:
+
+$$
+\mathbf{z}_{h,i} = \sqrt{d}\,\tilde{\mathbf{v}}_{h,i} \odot \sum_{j=1}^{L_b} P_h(j \mid i)\,\tilde{\mathbf{q}}_{h,j}, \qquad \mathbf{f}_h = \frac{\sum_{i=1}^{N_b} M_{d,i}\,\mathbf{z}_{h,i}}{m_0 + \sum_{i=1}^{N_b} M_{d,i}\,\theta_{h,i}} \quad (m_0 = 4.0).
+$$
+
+3. **Nâng Cực Dung Môi (Solvent-Pole Lifting — CỰC KỲ QUAN TRỌNG)**: Áp `LayerNorm` trực tiếp lên $\mathbf{f}$ (hoặc chiếu thẳng lên $\mathbb{S}^{127}$) mang tính bất biến thang đo $\text{LN}(\alpha \tilde{\mathbf{f}}) \equiv \text{LN}(\tilde{\mathbf{f}})$, sẽ **khuếch đại nhiễu cực nhỏ của mẫu không gắn ($\mathbf{f} \to \mathbf{0}$) ngược trở lại chuẩn đơn vị**, phá hủy hoàn toàn cơ chế bác bỏ mẫu âm!
+   - **Cách sửa**: Không bao giờ áp `LayerNorm` trực tiếp lên $\mathbf{f}$. Phải nâng tuyến tính kèm bias cực dung môi học được $\mathbf{h}_0 = \mathbf{W}_0 \mathbf{f} + \mathbf{b}_{\text{solv}}$ *trước* các tầng `LayerNorm`, để khi $\mathbf{f} \to \mathbf{0}$, mọi mẫu không gắn hội tụ trơn về một **Cực Dung Môi Không Gắn** xác định $\hat{\mathbf{z}}_{\text{solv}} \in \mathbb{S}^{127}$.
+4. **Sửa lỗi mất mát `BINARY == 2`**: Thu hồi `ell = score[:, 1] - score[:, 0]` (hoặc thống nhất `BINARY = 1` ở mọi nơi) để làm mượt nhãn $\varepsilon$ có hiệu lực trên cả các lần chạy cluster.
+
+## 3. Công Bằng Thực Nghiệm, Cân Bằng Tham Số ($\le 1.08\text{M}$) & Vệ Sinh Hệ Thống
+
+- **Đối chứng chặt chẽ**: Cố định benchmark chính tại **`SOLVER.LR = 5e-5`**, **$\le 1.08\text{M}$ tham số huấn luyện**, **đúng `74-D` nguyên tử chuẩn** (tránh `GasteigerCharge` gây `NaN`, tránh trùng `FormalCharge`), và **đúng `1` tầng ESM-2 35M (`max_len=1022`)** (`esm_embed.py` dùng chung một con trỏ bộ nhớ không sao chép giữa `train_model` / `ema_model` / `best_model`).
+- **Tuyệt đối không dò siêu tham số trên `target_test`**: Không grid-search $(\mu, \varepsilon)$ trên split `cluster` nơi `val == target_test`. Dùng khởi tạo phân tầng đa head $\boldsymbol{\mu}^{(0)} = [0.15, 0.22, 0.30, 0.38]$, $\boldsymbol{\beta}^{(0)} = [6, 8, 10, 12]$, cố định $\varepsilon = 0.05$, và báo cáo **CẢ `Best-Epoch` LẪN `Epoch-100` + ECE**.
+- **Cô lập nhân quả rõ ràng theo từng tầng**:
+  - **Hàng 1 (`EquiBAN-Core` tại `LR=5e-5`, `74-D`, `1-layer ESM 1022`)**: Cô lập đóng góp của `EquiBAN` attention + đầu siêu cầu Nâng Cực Dung Môi + `LayerNorm` thuần.
+  - **Hàng 2 (`EquiBAN + Bond/Dist Molecular Encoder` tại `LR=5e-5`, $\le 1.08\text{M}$ tham số)**: Cô lập đóng góp của bộ mã hóa phân tử nhạy liên kết/tô-pô trong việc phá trần `0.9631` trên BindingDB random.
+  - *(Ghi chú: Nếu sau này thử ESM đa tầng `{6,9,12}`, bắt buộc áp `F.layer_norm` từng tầng ngoại tuyến trước khi ép fp16 và chống trùng lặp cache theo từng bộ dữ liệu.)*
