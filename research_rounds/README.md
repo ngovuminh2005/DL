@@ -1,5 +1,7 @@
 # Theo Dõi Các Vòng Nghiên Cứu (Research Rounds)
 
+> **Báo cáo tổng hợp FINAL chính thức:** Xem trực tiếp tại [**`FINAL_REPORT.md`**](../FINAL_REPORT.md) (trình bày độc lập chuẩn Q1 đầy đủ `EquiBAN` vs. `DrugBAN`, kiểm chứng nhân quả khớp backbone `3/3` benchmark, thống kê đa hạt giống, bất biến chiều dài và OOD `2×2 Semi-Cold`).
+
 **Mục tiêu**: Nâng cấp `DrugBAN` (Bai et al., *Nature Machine Intelligence* 2023) và các phiên bản `HaTinh` (v1.0–v2.0) thành một phương pháp **đạt chuẩn Q1, lý thuyết sắc nét, tối giản, không chắp vá**, vượt trội rõ rệt cả `DrugBAN` lẫn `HaTinh v2.0` trên **toàn bộ các chỉ số** (`AUROC`, `AUPRC`, `Accuracy`, `F1`, `Sensitivity`, `Specificity`, `Precision`, `Test Loss`) tại `seed=42`, kèm phân tích cơ chế rõ ràng.
 
 ## Mốc Tham Chiếu (`seed=42`, từ `README.md` & `REPORT.md`)
