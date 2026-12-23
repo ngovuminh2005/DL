@@ -10,7 +10,7 @@
 
 Thử nghiệm trên `datasets/bindingdb/random` (`34,439` train / `4,920` val / `9,840` test; `pos_rate = 41.40%`). Hai mạng đơn phương thức (`ProtOnlyNet` dùng đúng `ProteinCNN` và `DrugOnlyNet` dùng đúng `MolecularGCN` của `DrugBAN`) loại bỏ 100% đầu vào phương thức còn lại (25 epoch; `DrugBAN Full` chạy 30 epoch; phép hoán vị trung bình trên 5 seed độc lập).
 
-| Mô hình / Phép thử (`BindingDB random`) | AUROC | AUPRC | Test Loss (BCE) | Drug-Shuffled AUROC | Prot-Shuffled AUROC | Pure Int. Gain ($\Delta_{\text{int}}$) | $\text{AUROC}_{\text{intra-P}}$ |
+| Mô hình / Phép thử (`BindingDB random`) | AUROC | AUPRC | Test Loss (BCE) | Drug-Shuffled AUROC | Prot-Shuffled AUROC | Pure Int. Gain ($`\Delta_{\text{int}}`$) | $`\text{AUROC}_{\text{intra-P}}`$ |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | **Empirical Prot-Only** *(tỷ lệ biên train, 0 ML)* | **0.9031** | 0.8705 | – | – | – | – | – |
 | **DrugBAN Prot-Only** *(mù thuốc 100%, 433K params)* | **0.8991** | **0.8635** | **0.3972** | – | – | – | **0.5004** |
@@ -29,7 +29,7 @@ Từ `datasets/bindingdb/full.csv`, thực thể khóa (`Protein` hoặc `SMILES
 - **`Unseen-D / Seen-P`** (`(P, D1) -> (P, D2)`): `11,714 / 1,464 / 1,465` thuốc rời rạc; tập test lọc `n = 4,895` (`98.6%` mẫu test có protein đã thấy).
 - **`Seen-D / Unseen-P`** (`(P1, D) -> (P2, D)` — đúng sơ đồ kiểm chứng của `feedback.png`): `2,098 / 262 / 263` protein rời rạc; tập test lọc `n = 5,012` (`89.2%` mẫu test có thuốc đã thấy).
 
-| Ô Ma trận Semi-Cold (`BindingDB`) | Mô hình | Test AUROC | AUPRC | Test Loss | Drug-Shuffled | Pure Int. Gain ($\Delta_{\text{int}}$) | $\text{AUROC}_{\text{intra-P}}$ |
+| Ô Ma trận Semi-Cold (`BindingDB`) | Mô hình | Test AUROC | AUPRC | Test Loss | Drug-Shuffled | Pure Int. Gain ($`\Delta_{\text{int}}`$) | $`\text{AUROC}_{\text{intra-P}}`$ |
 |---|---|---:|---:|---:|---:|---:|---:|
 | **`Seen-D / Seen-P`** *(random)* | `DrugBAN` *(30 ep / ref 100 ep)* | 0.9553 *(0.9631)* | 0.9398 | 0.3002 | 0.7964 | +0.1588 | 0.8428 |
 | **`Seen-D / Seen-P`** *(random)* | `HaTinh v2.0 (ESM-2)` *(ref 100 ep)* | **0.9631** | 0.9519 | 0.3435 | 0.7780 | +0.1850 | 0.8853 |
@@ -50,31 +50,31 @@ Từ `datasets/bindingdb/full.csv`, thực thể khóa (`Protein` hoặc `SMILES
 
 ### 3.1 Bất đối xứng tuyệt đối của cơ chế tổng quát hóa hiện tại
 1. **Ẩn toàn bộ thuốc gần như vô hại**: Chuyển từ `Seen-D / Seen-P` sang `Unseen-D / Seen-P` chỉ làm AUROC của `DrugBAN` giảm `0.0033` (`0.9553 -> 0.9520`) và `HaTinh v2.0` giảm `0.0062` (`0.9631 -> 0.9569`). Nguyên nhân trực tiếp là đường tắt biên protein vẫn còn nguyên vẹn (`Drug-Shuffled = 0.8194` và `0.8079`).
-2. **Ẩn riêng protein làm sụp đổ hoàn toàn**: Chuyển sang `Seen-D / Unseen-P` (`(P1, D) -> (P2, D)`) làm `DrugBAN` rơi tự do từ `0.9553` xuống **`0.5601`** (tương đương mức full cold-start `cluster = 0.575`), với **`Pure Int. Gain = +0.0095`** (tương tác cặp gần như bằng không).
+2. **Ẩn riêng protein làm sụp đổ hoàn toàn**: Chuyển sang `Seen-D / Unseen-P` (`(P1, D) -> (P2, D)`) làm `DrugBAN` giảm mạnh từ `0.9553` xuống **`0.5601`** (tương đương mức full cold-start `cluster = 0.575`), với **`Pure Int. Gain = +0.0095`** (tương tác cặp gần như bằng không).
 3. **Bản chất thực sự của mức tăng từ ESM-2**: Trên `Seen-D / Unseen-P`, `HaTinh v2.0` nâng AUROC lên **`0.6664`** (và `0.6652` ở `cluster`), nhưng tới `0.6271` đã có sẵn khi **tráo ngẫu nhiên thuốc** (`Drug-Shuffled`); đóng góp tương tác thực (`Pure Int. Gain`) chỉ là **`+0.0393`** (`+0.0358` trên `cluster`). Tức ESM-2 chủ yếu giúp **chuyển giao shortcut theo họ protein tương đồng**, chưa thực sự giải được bài toán nhận diện tương tác thuốc–protein đặc hiệu.
 
 ### 3.2 Bộ 4 Metric Đánh giá Không-Shortcut bắt buộc cho Vòng 2
 
 Để đảm bảo mọi cải tiến kiến trúc và hàm mất mát ở Vòng 2 thực sự học **vật lý tương tác cặp** thay vì tối ưu đường tắt biên, toàn bộ thực nghiệm Vòng 2 sẽ báo cáo **song song** bộ metric SOTA chuẩn (`AUROC`, `AUPRC`, `Acc`, `F1`, `Loss`) cùng **4 metric không-shortcut** sau:
 
-**1. Intra-Protein AUROC ($\text{AUROC}_{\text{intra-P}}$)** — miễn nhiễm 100% với mọi hàm chỉ phụ thuộc protein $g_P(p)$:
+**1. Intra-Protein AUROC** ($`\text{AUROC}_{\text{intra-P}}`$) — miễn nhiễm 100% với mọi hàm chỉ phụ thuộc protein $`g_P(p)`$:
 
-$$
-\text{AUROC}_{\text{intra-P}} = \frac{1}{\vert\mathcal{P}_{\text{mixed}}\vert} \sum_{p \in \mathcal{P}_{\text{mixed}}} \text{AUROC}\big(\{(y_i, \hat{s}_i) : p_i = p\}\big)
-$$
+```math
+\text{AUROC}_{\text{intra-P}} = \frac{1}{\lvert\mathcal{P}_{\text{mixed}}\rvert} \sum_{p \in \mathcal{P}_{\text{mixed}}} \text{AUROC}\big(\{(y_i, \hat{s}_i) : p_i = p\}\big)
+```
 
-trong đó $\mathcal{P}_{\text{mixed}}$ là tập các protein trong tập test có cả mẫu dương lẫn mẫu âm.
+trong đó $`\mathcal{P}_{\text{mixed}}`$ là tập các protein trong tập test có cả mẫu dương lẫn mẫu âm.
 
-**2. Pure Interaction Gain ($\Delta_{\text{int}}$)** — đo thặng dư dự báo thực sự do ghép đúng cặp $(d, p)$ so với biên đơn phương thức mạnh nhất (trung bình trên $K=5$ hoán vị ngẫu nhiên $\pi$):
+**2. Pure Interaction Gain** ($`\Delta_{\text{int}}`$) — đo thặng dư dự báo thực sự do ghép đúng cặp $`(d, p)`$ so với biên đơn phương thức mạnh nhất (trung bình trên $`K=5`$ hoán vị ngẫu nhiên $`\pi`$):
 
-$$
+```math
 \Delta_{\text{int}} = \text{AUROC}(d, p) - \max\Big(\mathbb{E}_{\pi}[\text{AUROC}(d_{\pi}, p)],\; \mathbb{E}_{\pi}[\text{AUROC}(d, p_{\pi})]\Big)
-$$
+```
 
-**3. Counter-Marginal Accuracy ($\text{Acc}_{\text{CM}}$)** — độ chính xác trên tập con các mẫu test có nhãn thật đi ngược lại nhãn biên chiếm ưu thế của protein đó trong tập train ($\bar{y}_{\text{train}}(p) \ge 0.8$ nhưng $y=0$, hoặc $\bar{y}_{\text{train}}(p) \le 0.2$ nhưng $y=1$):
+**3. Counter-Marginal Accuracy** ($`\text{Acc}_{\text{CM}}`$) — độ chính xác trên tập con các mẫu test có nhãn thật đi ngược lại nhãn biên chiếm ưu thế của protein đó trong tập train ($`\bar{y}_{\text{train}}(p) \ge 0.8`$ nhưng $`y=0`$, hoặc $`\bar{y}_{\text{train}}(p) \le 0.2`$ nhưng $`y=1`$):
 
-$$
-\text{Acc}_{\text{CM}} = \frac{1}{\vert\mathcal{D}_{\text{CM}}\vert} \sum_{(d, p, y) \in \mathcal{D}_{\text{CM}}} \mathbb{I}\big(\hat{y}(d, p) = y\big)
-$$
+```math
+\text{Acc}_{\text{CM}} = \frac{1}{\lvert\mathcal{D}_{\text{CM}}\rvert} \sum_{(d, p, y) \in \mathcal{D}_{\text{CM}}} \mathbb{I}\big(\hat{y}(d, p) = y\big)
+```
 
-**4. Ma trận Semi-Cold `Unseen-P / Seen-D`** (`(P1, D) -> (P2, D)`) — kiểm tra bắt buộc song song với `random` và `cluster`: một mô hình vượt qua shortcut phải đồng thời nâng cao **Test AUROC**, **$\Delta_{\text{int}}$**, và **$\text{AUROC}_{\text{intra-P}}$** trên chính ô `Seen-D / Unseen-P` mà không để `Test Loss` phân kỳ.
+**4. Ma trận Semi-Cold `Unseen-P / Seen-D`** (`(P1, D) -> (P2, D)`) — kiểm tra bắt buộc song song với `random` và `cluster`: một mô hình vượt qua shortcut phải đồng thời nâng cao **Test AUROC**, $`\Delta_{\text{int}}`$, và $`\text{AUROC}_{\text{intra-P}}`$ trên chính ô `Seen-D / Unseen-P` mà không để `Test Loss` phân kỳ.
