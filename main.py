@@ -8,7 +8,7 @@ from configs import get_cfg_defaults
 from dataloader import DTIDataset, MultiDataLoader
 from torch.utils.data import DataLoader
 from trainer import Trainer
-import hatinh, equiban, equiban_v2, equiban_v3, equiban_v4, functools, glob, copy, math
+import hatinh, equiban, equiban_v2, equiban_v3, equiban_v4, equiban_v5, functools, glob, copy, math
 from domain_adaptator import Discriminator
 import torch
 import argparse
@@ -62,10 +62,11 @@ def main():
     max_nodes = cfg.DRUG.MAX_NODES
 
     pid_map, esm_table = None, None
-    is_equi = cfg.METHOD in ('EquiBAN', 'EquiBAN_v2', 'EquiBAN_v3', 'EquiBAN_v4')
+    is_equi = cfg.METHOD in ('EquiBAN', 'EquiBAN_v2', 'EquiBAN_v3', 'EquiBAN_v4', 'EquiBAN_v5')
+    is_v5 = cfg.METHOD == 'EquiBAN_v5'
     is_v4 = cfg.METHOD == 'EquiBAN_v4'
     is_v3 = cfg.METHOD == 'EquiBAN_v3'
-    is_v2 = cfg.METHOD == 'EquiBAN_v2' or is_v3 or is_v4      # v3/v4 reuse the v2 dataset / collate (did + pid in every batch)
+    is_v2 = cfg.METHOD == 'EquiBAN_v2' or is_v3 or is_v4 or is_v5      # v3/v4/v5 reuse the v2 dataset / collate (did + pid in every batch)
     if is_equi or (cfg.METHOD == 'HaTinh' and cfg.HATINH.ESM):
         from esm_embed import build_esm_table
         seqs = sorted(set(pd.concat([pd.read_csv(f) for f in glob.glob(os.path.join(dataFolder, '*.csv'))])['Protein']))
@@ -139,13 +140,13 @@ def main():
         val_generator = DataLoader(test_target_dataset, **params)
         test_generator = DataLoader(test_target_dataset, **params)
 
-    if (is_v3 or is_v4) and cfg.EQUIBAN.CONTRA_LAMBDA > 0.0 and not cfg.DA.USE:   # V3-A (lambda_contra = 0) keeps the plain shuffle loader
+    if (is_v3 or is_v4 or is_v5) and cfg.EQUIBAN.CONTRA_LAMBDA > 0.0 and not cfg.DA.USE:   # V3-A (lambda_contra = 0) keeps the plain shuffle loader
         sampler = equiban_v3.ContrastPairedSampler(df_tr, cfg.SOLVER.BATCH_SIZE, cfg.SOLVER.SEED, cfg.EQUIBAN.PAIR_FRAC)
         training_generator = DataLoader(train_dataset, batch_sampler=sampler, num_workers=cfg.SOLVER.NUM_WORKERS,
                                         collate_fn=params['collate_fn'], worker_init_fn=seed_worker, generator=loader_gen,
                                         pin_memory=torch.cuda.is_available())
 
-    model = (equiban_v4.EquiBANv4(**cfg) if is_v4 else equiban_v3.EquiBANv3(**cfg) if is_v3 else equiban_v2.EquiBANv2(**cfg) if is_v2 else equiban.EquiBAN(**cfg) if is_equi else hatinh.HaTinh(**cfg) if cfg.METHOD == 'HaTinh' else DrugBAN(**cfg)).to(device)
+    model = (equiban_v5.EquiBANv5(**cfg) if is_v5 else equiban_v4.EquiBANv4(**cfg) if is_v4 else equiban_v3.EquiBANv3(**cfg) if is_v3 else equiban_v2.EquiBANv2(**cfg) if is_v2 else equiban.EquiBAN(**cfg) if is_equi else hatinh.HaTinh(**cfg) if cfg.METHOD == 'HaTinh' else DrugBAN(**cfg)).to(device)
     if is_equi:
         model.protein.set_table(esm_table.to(device))
         if is_v2:
@@ -178,7 +179,16 @@ def main():
         ema_model = copy.deepcopy(model)     # shares the frozen ESM table through FrozenTableRef
         for p in ema_model.parameters():
             p.requires_grad_(False)
-        if is_v4:
+        if is_v5:
+            opt = equiban_v5.build_optimizer_v5(model, cfg.SOLVER.LR, cfg.EQUIBAN.WD)
+            pos_keys = equiban_v2.build_train_pos_keys(df_tr, train_dataset.smiles_map, pid_map)
+            purity = (equiban_v5.build_purity_tables_v5(df_tr, train_dataset.smiles_map, pid_map, device,
+                                                        floor=cfg.EQUIBAN.PURITY_FLOOR)
+                      if cfg.EQUIBAN.PURITY_WEIGHT else None)
+            trainer = equiban_v5.EquiBANv5Trainer(model, ema_model, opt, device, training_generator, val_generator,
+                                                  test_generator, pos_keys, purity, train_pos_rate=train_pos_rate,
+                                                  experiment=experiment, **cfg)
+        elif is_v4:
             opt = equiban_v4.build_optimizer_v4(model, cfg.SOLVER.LR, cfg.EQUIBAN.WD)
             pos_keys = equiban_v2.build_train_pos_keys(df_tr, train_dataset.smiles_map, pid_map)
             purity = (equiban_v3.build_purity_tables(df_tr, train_dataset.smiles_map, pid_map, device)

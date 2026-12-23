@@ -117,6 +117,10 @@ _C.EQUIBAN.WGAM_HI = 4.0
 _C.EQUIBAN.WGAM_INIT = 2.5
 _C.EQUIBAN.CONV_CAP = 18.0         # Frobenius cap of each dilated protein conv kernel
 _C.EQUIBAN.ALPHA_INIT = 0.70       # alpha = sigmoid(2 raw_alpha), alpha(0) = ALPHA_INIT
+# EquiBAN_v5 (Round 5): see equiban_v5.py (ignored by EquiBAN / v2 / v3 / v4; v5 reuses ALPHA_MAX with alpha = ALPHA_MAX sigmoid(2 raw))
+_C.EQUIBAN.GAMMA_REF = 0.33        # head occupancy reference: logit = b0 + w_gam (gamma_bar - GAMMA_REF) + s c
+_C.EQUIBAN.PURITY_FLOOR = 0.40     # purity weight w_tilde = FLOOR + (1 - FLOOR) sqrt(u_P u_D)
+_C.EQUIBAN.CONTRA_MARGIN = 2.0     # finite-margin contrast: 0.25 relu(MARGIN - (l_pos - l_neg))^2
 
 # Weights & Biases. MODE: "online" | "offline" | "disabled"
 _C.WANDB = CN()
